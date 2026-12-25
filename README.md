@@ -26,6 +26,11 @@ pip install git+https://github.com/jealous/cn_stock_src.git
 pip install "git+https://github.com/jealous/cn_stock_src.git#egg=cn_stock_src[yahoo-tls]"
 ```
 
+> **Note for pull-request reviewers:** the `jealous/cn_stock_src` URLs above (and the
+> CI badge) refer to this repository's post-merge state and only become valid once this
+> PR is merged. To try 0.2.0 before merge, install from the PR head branch:
+> `pip install "git+https://github.com/tonyxianyuan/cn_stock_src.git@modernize-0.2.0#egg=cn_stock_src[yahoo-tls]"`.
+
 From a local checkout (recommended for development and optional extras):
 
 ```bash
@@ -401,10 +406,8 @@ commands exited 0 with **6 passed, 0 skipped** unless noted):
 To report issues, visit:
 https://github.com/jealous/cn_stock_src/issues
 
-## License and attribution
+## License
 
-This repository is forked from [jealous/cn_stock_src](https://github.com/jealous/cn_stock_src)
-by Cedric Zhuang, which declares the BSD license in `setup.py` and PyPI metadata.
-
-This fork is distributed under the BSD 3-Clause License; see [LICENSE](LICENSE)
-for the full text and copyright notices.
+The original project declared the BSD license in `setup.py` and PyPI metadata without
+shipping a separate license file. This release records that declaration under the
+BSD 3-Clause License; see [LICENSE](LICENSE) for the full text and copyright notice.
