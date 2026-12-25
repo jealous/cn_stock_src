@@ -2,26 +2,10 @@
 from __future__ import unicode_literals
 import logging.config
 import os
-from multiprocessing import Pool, cpu_count
 
 __author__ = 'Cedric Zhuang'
 
 __all__ = ['CnStockHttpError']
-
-
-def get_thread_count():
-    return cpu_count() + 2
-
-
-def multi_thread(func, items, call_back=None, thread_count=None):
-    if thread_count is None:
-        thread_count = get_thread_count()
-
-    executor = Pool(thread_count)
-    results = executor.map(func, items)
-    if call_back is not None:
-        results = executor.map(call_back, results)
-    return results
 
 
 def to_int_date(date_str):

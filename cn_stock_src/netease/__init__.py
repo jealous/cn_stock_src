@@ -13,7 +13,9 @@ from pandas import DataFrame
 from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS, \
     NETEASE_STOCK_INFO_COLUMNS, to_int_date
 from cn_stock_src.cn_stock_base import CnStockBase
+from cn_stock_src.sina.sina_stock import SinaStock
 import json
+import os
 import re
 import numpy as np
 
@@ -21,9 +23,19 @@ __author__ = 'Cedric Zhuang'
 
 __all__ = ["latest"]
 
+DEFAULT_BACKEND = 'sina'
 
-def latest(*indices):
-    return NeteaseStock.latest(indices)
+
+def _resolve_backend(backend):
+    if backend is None:
+        backend = os.environ.get('CN_STOCK_NETEASE_BACKEND', DEFAULT_BACKEND)
+    if backend not in ('sina', 'legacy'):
+        raise ValueError('unknown netease backend: {}'.format(backend))
+    return backend
+
+
+def latest(*indices, **kwargs):
+    return NeteaseStock.latest(indices, **kwargs)
 
 
 class NeteaseStock(CnStockBase):
@@ -34,8 +46,10 @@ class NeteaseStock(CnStockBase):
         return cls._BASE
 
     @classmethod
-    def _get_batch_size(cls):
-        return 200
+    def latest(cls, indices, method=None, backend=None, **kwargs):
+        if _resolve_backend(backend) == 'sina':
+            return SinaStock.latest(indices, method=method, **kwargs)
+        return super(NeteaseStock, cls).latest(indices, method=method, **kwargs)
 
     @classmethod
     def _join_indices(cls, indices):
@@ -121,10 +135,6 @@ class NeteaseStockInfo(CnStockBase):
     @classmethod
     def _get_base(cls):
         return cls._BASE
-
-    @classmethod
-    def _get_batch_size(cls):
-        return 1
 
     @classmethod
     def _join_indices(cls, indices):

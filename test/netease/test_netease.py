@@ -103,3 +103,71 @@ class NeteaseStockInfoTest(TestCase):
         body = read_file_in_same_dir(__file__, '001979,season.html')
         result = NeteaseStockInfo._parse(body)
         assert_that(len(result), equal_to(0))
+
+
+class NeteaseStockBackendTest(TestCase):
+    def test_backend_sina_and_default_and_env(self):
+        import os
+        from unittest.mock import patch
+        raw = read_file_in_same_dir(
+            __file__, '../sina/sina_quote_live.txt').encode('gb18030')
+        urls = []
+
+        class Resp(object):
+            status_code = 200
+            content = raw
+
+        def method(url, headers=None, timeout=None):
+            urls.append(url)
+            return Resp()
+
+        with patch.dict(os.environ, {}, clear=True):
+            for kwargs in ({}, {'backend': 'sina'}):
+                df = NeteaseStock.latest(['sh600000'], method=method, **kwargs)
+                assert_that(len(df.columns), equal_to(30))
+                assert_that(df.loc['sh600000']['name'], equal_to('浦发银行'))
+        assert urls and all(u.startswith('https://hq.sinajs.cn/list=') for u in urls)
+
+        with patch.dict(os.environ, {'CN_STOCK_NETEASE_BACKEND': 'legacy'}):
+            legacy_urls = []
+
+            def legacy_method(url, headers=None, timeout=None):
+                legacy_urls.append(url)
+
+                class LegacyResp(object):
+                    status_code = 200
+                    content = read_file_in_same_dir(
+                        __file__, 'daily_detail.json').encode('utf-8')
+                return LegacyResp()
+
+            df = NeteaseStock.latest(['sh600000'], method=legacy_method)
+            assert_that(len(df.columns), equal_to(30))
+            assert_that(df.loc['sh600000']['name'], equal_to('浦发银行'))
+            assert 'api.money.126.net' in legacy_urls[0]
+
+    def test_backend_legacy_explicit_and_module_latest(self):
+        import cn_stock_src.netease as netease
+
+        class Resp(object):
+            status_code = 200
+            content = read_file_in_same_dir(
+                __file__, 'daily_detail.json').encode('utf-8')
+
+        urls = []
+
+        def method(url, headers=None, timeout=None):
+            urls.append(url)
+            return Resp()
+
+        df = NeteaseStock.latest(['sh600000'], method=method, backend='legacy')
+        assert_that(len(df.columns), equal_to(30))
+        assert '0600000' in urls[0]
+
+        df2 = netease.latest('sh600000', backend='legacy', method=method)
+        assert_that(len(df2.columns), equal_to(30))
+
+    def test_unknown_backend_raises_before_network(self):
+        def method(url, headers=None, timeout=None):
+            raise AssertionError('network must not be called')
+        self.assertRaises(ValueError, NeteaseStock.latest, ['sh600000'],
+                          backend='bogus', method=method)

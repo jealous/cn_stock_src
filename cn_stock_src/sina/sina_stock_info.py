@@ -1,10 +1,11 @@
 # coding=utf-8
+import logging
 import re
-import threading
 from pandas import DataFrame
 from cn_stock_src.cn_stock_util import SINA_STOCK_INFO_COLUMNS
-from cn_stock_src.cn_stock_util import multi_thread
 from cn_stock_src.sina.sina_stock import SinaStock
+
+log = logging.getLogger(__name__)
 
 __author__ = 'Cedric Zhuang'
 
@@ -18,7 +19,7 @@ class SinaStockInfo(SinaStock):
     Example output:
 
     Sample request:
-    http://hq.sinajs.cn/list=sh600000_i
+    https://hq.sinajs.cn/list=sh600000_i
 
     Sample response:
     var hq_str_sh600000_i="A,pfyh,2.1940,2.4606,1.8660,12.4020,11145.9783,
@@ -48,10 +49,6 @@ class SinaStockInfo(SinaStock):
     347.9900		季度净利润（亿元）
     """
 
-    def __init__(self):
-        super(SinaStockInfo, self).__init__()
-        self.stock_info = None
-
     @classmethod
     def _join_indices(cls, indices):
         info_names = []
@@ -62,51 +59,26 @@ class SinaStockInfo(SinaStock):
     @classmethod
     def _parse(cls, body):
         stocks = body.split(';')
-        ret = DataFrame(columns=SINA_STOCK_INFO_COLUMNS)
+        rows, labels = [], []
         for stock in stocks:
             stock = stock.strip()
             if len(stock) == 0:
                 continue
-            m = re.match('var hq_str_(.*)_i="(.+)"', stock)
+            m = re.match(r'var hq_str_(.*?)_i="(.*)"', stock)
             if m is None:
                 raise ValueError("response text is not valid: {}"
                                  .format(stock))
             index, data = m.group(1, 2)
-            data_array = data.split(',')[:32]
-            data_array[2:11] = map(float, data_array[2:11])
-            data_array[12:] = map(float, data_array[12:])
-            ret.loc[index] = data_array
-        return ret
-
-    @classmethod
-    def _regroup(cls, l, size):
-        grouped = []
-        if len(l) <= size:
-            grouped.append(l)
-        else:
-            i = 0
-            while i < len(l):
-                grouped.append(l[i:i + size])
-                i += size
-        return grouped
-
-    def _retrieve_data_in_trunk(self, indices, trunk=None):
-        if trunk is None:
-            trunk = self._get_batch_size()
-
-        grouped_indices = self._regroup(indices, trunk)
-
-        lock = threading.Lock()
-        self.stock_info = None
-
-        def update_each_group(group):
-            info = self.latest(group)
-            lock.acquire()
-            if self.stock_info is None:
-                self.stock_info = info
-            else:
-                self.stock_info = self.stock_info.append(info)
-            lock.release()
-
-        multi_thread(update_each_group, grouped_indices)
-        return self.stock_info
+            if len(data) == 0:
+                log.info("info data for stock %s is empty, skip.", index)
+                continue
+            fields = data.split(',')[:19]
+            if len(fields) < 19:
+                raise ValueError("response text is not valid: {}".format(stock))
+            row = [fields[0], fields[1]]
+            row.extend(float(v) for v in fields[2:11])
+            row.append(fields[11])
+            row.extend(float(v) for v in fields[12:19])
+            rows.append(row)
+            labels.append(index)
+        return DataFrame(rows, index=labels, columns=SINA_STOCK_INFO_COLUMNS)

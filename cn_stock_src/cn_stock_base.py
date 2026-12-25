@@ -104,10 +104,6 @@ class CnStockBase(object):
         raise NotImplementedError('join_indices not implemented.')
 
     @classmethod
-    def _get_batch_size(cls):
-        return 100
-
-    @classmethod
     def _process_index(cls, index):
         return index
 
