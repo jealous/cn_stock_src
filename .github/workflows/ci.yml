@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }} / pandas ${{ matrix.pandas }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+        pandas: ["2.2", "3.1"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package with explicit pandas bound
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          if [ "${{ matrix.pandas }}" = "2.2" ]; then
+            python -m pip install "pandas>=2.2,<2.3"
+          else
+            python -m pip install "pandas>=3.1,<3.2"
+          fi
+          python -c "import pandas, sys; print(sys.version, pandas.__version__)"
+      - name: Ruff
+        run: ruff check .
+      - name: Offline pytest (network tests excluded)
+        run: python -m pytest -m "not live" -W error::DeprecationWarning -W error::FutureWarning
+
+  build:
+    name: Build and clean-venv wheel smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+      - name: Inspect wheel LICENSE entry
+        run: |
+          python - <<'EOF'
+          import glob
+          import zipfile
+
+          wheel = glob.glob("dist/*.whl")[0]
+          with zipfile.ZipFile(wheel) as archive:
+              names = archive.namelist()
+          assert any(n.endswith(".dist-info/licenses/LICENSE") for n in names), names
+          assert not any(n.startswith("test/") or "data source test" in n for n in names), names
+          print("Wheel contents OK")
+          EOF
+      - name: Install wheel in fresh venv and smoke from outside repo
+        run: |
+          python -m venv /tmp/wheel-smoke-venv
+          /tmp/wheel-smoke-venv/bin/python -m pip install dist/*.whl
+          cd /tmp
+          /tmp/wheel-smoke-venv/bin/python - <<'EOF'
+          import importlib.metadata as md
+          import tempfile
+          import cn_stock_src
+          from cn_stock_src.tdx import TdxDataSource
+
+          assert cn_stock_src.__file__.startswith("/tmp/wheel-smoke-venv/"), cn_stock_src.__file__
+          dist = md.distribution("cn_stock_src")
+          licenses = [f for f in (dist.files or []) if str(f).endswith("LICENSE")]
+          assert licenses and all(dist.locate_file(f).is_file() for f in licenses)
+          source = TdxDataSource(tempfile.gettempdir())
+          assert source._root == tempfile.gettempdir()
+          for fn in ("latest", "latest_company_info", "financial_info", "daily_k_line", "tdx"):
+              assert callable(getattr(cn_stock_src, fn)), fn
+          print("Clean-venv smoke OK:", cn_stock_src.__file__)
+          EOF
+
+  live:
+    name: Opt-in live smoke (manual only)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package with dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Run live smoke tests
+        run: python -m pytest -m live -o addopts="" -v test/test_live_sources.py
