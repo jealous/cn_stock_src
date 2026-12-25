@@ -11,7 +11,6 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "BSD-3-Clause"
 authors = [{ name = "Cedric Zhuang" }]
-maintainers = [{ name = "tonyxianyuan" }]
 dependencies = [
     "requests",
     "pandas>=2.2,<4",
@@ -29,8 +28,7 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/tonyxianyuan/cn_stock_src"
-Upstream = "https://github.com/jealous/cn_stock_src"
+Homepage = "https://github.com/jealous/cn_stock_src"
 
 [project.optional-dependencies]
 yahoo-tls = ["curl_cffi>=0.9"]

@@ -1,6 +1,6 @@
 # Stock data source for Chinese markets
 
-[![CI](https://github.com/tonyxianyuan/cn_stock_src/actions/workflows/ci.yml/badge.svg)](https://github.com/tonyxianyuan/cn_stock_src/actions/workflows/ci.yml)
+[![CI](https://github.com/jealous/cn_stock_src/actions/workflows/ci.yml/badge.svg)](https://github.com/jealous/cn_stock_src/actions/workflows/ci.yml)
 
 ## Introduction
 
@@ -10,20 +10,20 @@ and daily K-line data as `pandas.DataFrame` objects, and reads local
 supports **Python 3.11+** (3.11, 3.12, 3.13 tested) and **pandas 2.2–3.x**
 (`pandas>=2.2,<4`).
 
-This is a source-distributed fork maintained at
-[tonyxianyuan/cn_stock_src](https://github.com/tonyxianyuan/cn_stock_src). It is
-**not** published to PyPI.
+This release is distributed as source from
+[jealous/cn_stock_src](https://github.com/jealous/cn_stock_src). It is **not**
+published to PyPI.
 
 ## Installation
 
-Install Python 3.11 or newer first, then install directly from the fork:
+Install Python 3.11 or newer first, then install directly from the repository:
 
 ```bash
 # Standard runtime (requests + pandas>=2.2,<4)
-pip install git+https://github.com/tonyxianyuan/cn_stock_src.git
+pip install git+https://github.com/jealous/cn_stock_src.git
 
 # Optional curl_cffi transport tier for Yahoo (TLS client impersonation)
-pip install "git+https://github.com/tonyxianyuan/cn_stock_src.git#egg=cn_stock_src[yahoo-tls]"
+pip install "git+https://github.com/jealous/cn_stock_src.git#egg=cn_stock_src[yahoo-tls]"
 ```
 
 From a local checkout (recommended for development and optional extras):
@@ -33,8 +33,8 @@ pip install -e ".[yahoo-tls]"
 pip install -e ".[dev]"        # pytest, pytest-cov, PyHamcrest, ruff, build
 ```
 
-Do **not** install the bare PyPI package named `cn_stock_src` expecting this fork:
-that PyPI distribution belongs to the legacy upstream project.
+Do **not** install the bare PyPI package named `cn_stock_src` expecting this
+version: that PyPI distribution belongs to the legacy release.
 
 ## Tutorial and public API
 
@@ -399,7 +399,7 @@ commands exited 0 with **6 passed, 0 skipped** unless noted):
   deselected** — default tests make zero network connections.
 
 To report issues, visit:
-https://github.com/tonyxianyuan/cn_stock_src/issues
+https://github.com/jealous/cn_stock_src/issues
 
 ## License and attribution
 

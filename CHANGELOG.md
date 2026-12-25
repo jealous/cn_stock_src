@@ -1,28 +1,28 @@
 # Changelog
 
-All notable changes to this fork are documented here. Version `0.2.0` implements
-the modernization specification in
-[tonyxianyuan/cn_stock_src#1](https://github.com/tonyxianyuan/cn_stock_src/issues/1).
+All notable changes to this project are documented here. Version `0.2.0`
+implements the modernization specification originally tracked in the
+maintainer's issue tracker (tickets #2–#13, with spec #1).
 
 ## 0.2.0 — Python 3.11+ and multi-source restoration
 
 Source-only release (no PyPI publication); requires **Python >=3.11** and
 **`pandas>=2.2,<4`** (verified across Python 3.11/3.12/3.13 and pandas 2.2/3.1).
 
-### Ticket traceability
+### Scope of changes
 
-- [#2](https://github.com/tonyxianyuan/cn_stock_src/issues/2) — Python 3.11+ / pandas 2+ boot compatibility and offline-first pytest config
-- [#3](https://github.com/tonyxianyuan/cn_stock_src/issues/3) — Shared HTTP layer (`request_text`), bounded retries, geo-block/HTTP errors and transport injection
-- [#4](https://github.com/tonyxianyuan/cn_stock_src/issues/4) — Sina HTTPS/Referer/GB18030 restoration, 43-field company info prefix parsing and removal of legacy thread pools/batching
-- [#5](https://github.com/tonyxianyuan/cn_stock_src/issues/5) — Eastmoney F10 financial backend (`backend='eastmoney'`, default)
-- [#6](https://github.com/tonyxianyuan/cn_stock_src/issues/6) — TDX 32-byte record alignment guards, truncation warnings and integer index dtypes
-- [#7](https://github.com/tonyxianyuan/cn_stock_src/issues/7) — Yahoo v8 chart API client with explicit epoch window, local-timezone dates and `adjClose`
-- [#8](https://github.com/tonyxianyuan/cn_stock_src/issues/8) — K-line fallback chain (Yahoo → Sina → Tencent qfq) plus optional `curl_cffi` TLS and non-geographic cookie/crumb tiers
-- [#9](https://github.com/tonyxianyuan/cn_stock_src/issues/9) — Tencent realtime quote adapter and default Sina → Tencent realtime fallback
-- [#10](https://github.com/tonyxianyuan/cn_stock_src/issues/10) — Sina three-statement HTML fallback backend (`sina_report`) using stdlib `HTMLParser`
-- [#11](https://github.com/tonyxianyuan/cn_stock_src/issues/11) — PEP 621 packaging, SPDX license metadata and removal of legacy build files
-- [#12](https://github.com/tonyxianyuan/cn_stock_src/issues/12) — GitHub Actions CI matrix, lint, clean-venv wheel smoke and opt-in live tests
-- [#13](https://github.com/tonyxianyuan/cn_stock_src/issues/13) — README modernization and 0.2.0 release verification
+- Python 3.11+ / pandas 2+ boot compatibility and offline-first pytest config
+- Shared HTTP layer (`request_text`), bounded retries, geo-block/HTTP errors and transport injection
+- Sina HTTPS/Referer/GB18030 restoration, 43-field company info prefix parsing and removal of legacy thread pools/batching
+- Eastmoney F10 financial backend (`backend='eastmoney'`, default)
+- TDX 32-byte record alignment guards, truncation warnings and integer index dtypes
+- Yahoo v8 chart API client with explicit epoch window, local-timezone dates and `adjClose`
+- K-line fallback chain (Yahoo → Sina → Tencent qfq) plus optional `curl_cffi` TLS and non-geographic cookie/crumb
+- Tencent realtime quote adapter and default Sina → Tencent realtime fallback
+- Sina three-statement HTML fallback backend (`sina_report`) using stdlib `HTMLParser`
+- PEP 621 packaging, SPDX license metadata and removal of legacy build files
+- GitHub Actions CI matrix, lint, clean-venv wheel smoke and opt-in live tests
+- README modernization and 0.2.0 release verification
 
 ### Highlights
 
