@@ -38,7 +38,7 @@ def financial_info(index, backend=None, method=None, session=None, timeout=30,
     """get company financial info (Eastmoney F10 by default; 'legacy' for Netease HTML)
 
     :param index: stock index
-    :param backend: optional backend name ('eastmoney' or 'legacy')
+    :param backend: optional backend name ('eastmoney', 'sina_report' or 'legacy')
     :return: data frame containing financial data by report period
     """
     from cn_stock_src import netease
