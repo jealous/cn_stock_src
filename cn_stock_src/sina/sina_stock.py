@@ -12,7 +12,7 @@ import logging
 import re
 from pandas import DataFrame
 from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS, to_int_date
-from cn_stock_src.cn_stock_base import CnStockBase
+from cn_stock_src.cn_stock_base import BROWSER_UA, CnStockBase
 
 __author__ = 'Cedric Zhuang'
 
@@ -24,9 +24,7 @@ log = logging.getLogger(__name__)
 class SinaStock(CnStockBase):
     _BASE = "https://hq.sinajs.cn/list={}"
     _HEADERS = {
-        'User-Agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-                       'AppleWebKit/537.36 (KHTML, like Gecko) '
-                       'Chrome/131.0.0.0 Safari/537.36'),
+        'User-Agent': BROWSER_UA,
         'Referer': 'https://finance.sina.com.cn',
     }
     _ENCODING = 'gb18030'

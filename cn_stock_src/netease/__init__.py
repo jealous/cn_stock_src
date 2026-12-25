@@ -24,6 +24,15 @@ __author__ = 'Cedric Zhuang'
 __all__ = ["latest"]
 
 DEFAULT_BACKEND = 'sina'
+FINANCIAL_DEFAULT_BACKEND = 'eastmoney'
+
+
+def _resolve_financial_backend(backend):
+    if backend is None:
+        backend = FINANCIAL_DEFAULT_BACKEND
+    if backend not in ('eastmoney', 'legacy'):
+        raise ValueError('unknown financial backend: {}'.format(backend))
+    return backend
 
 
 def _resolve_backend(backend):
@@ -131,6 +140,20 @@ class NeteaseStockInfo(CnStockBase):
     season is the preferred source.
     """
     _BASE = "http://quotes.money.163.com/f10/zycwzb_{},report.html"
+
+    @classmethod
+    def latest(cls, indices, method=None, backend=None, session=None,
+               timeout=30, **kwargs):
+        if isinstance(indices, str):
+            indices = [indices]
+        if _resolve_financial_backend(backend) == 'eastmoney':
+            if len(indices) != 1:
+                raise ValueError('only accept one stock per request.')
+            from cn_stock_src.netease.eastmoney import fetch_eastmoney_financial
+            return fetch_eastmoney_financial(indices[0], timeout=timeout,
+                                             method=method, session=session)
+        return super(NeteaseStockInfo, cls).latest(
+            indices, method=method, timeout=timeout, session=session, **kwargs)
 
     @classmethod
     def _get_base(cls):

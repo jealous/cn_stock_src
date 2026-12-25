@@ -294,6 +294,29 @@ Contact author:
 cedric.zhuang@gmail.com
 
 
+## Data source notes (financial_info)
+
+`financial_info(index)` defaults to Eastmoney F10 (`backend='eastmoney'`) and returns
+the legacy 21-name financial contract (`date` as integer YYYYMMDD index, 20 data
+columns). Pass `backend='legacy'` for the legacy Netease HTML parser (offline or
+explicit opt-in only; legacy endpoints are not used as automatic fallbacks).
+
+Eastmoney mapping notes:
+- Monetary columns are converted from yuan to ten-thousand yuan (`value / 1000`);
+  per-share values and weighted ROE (`ROEJQ`) are kept unscaled. Missing values are
+  `NaN` in float columns.
+- `main business income(10**5)` uses Eastmoney `TOTAL_OPERATE_INCOME` (total
+  operating revenue), not the old Netease site's main-business revenue figure.
+- `main business profit(10**5)` is a derived approximation:
+  `(TOTAL_OPERATE_INCOME - OPERATE_COST) / 1000` when `OPERATE_COST` is present,
+  falling back to `(TOTAL_OPERATE_INCOME - TOTAL_OPERATE_COST) / 1000`, else `NaN`.
+
+Opt-in live smoke tests (excluded from default offline test runs):
+
+```bash
+pytest -m live test/test_live_sources.py
+```
+
 ## License and attribution
 
 This repository is forked from [jealous/cn_stock_src](https://github.com/jealous/cn_stock_src)
