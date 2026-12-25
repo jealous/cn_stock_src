@@ -18,6 +18,9 @@ import json
 import os
 import re
 import numpy as np
+import logging
+
+log = logging.getLogger(__name__)
 
 __author__ = 'Cedric Zhuang'
 
@@ -30,7 +33,7 @@ FINANCIAL_DEFAULT_BACKEND = 'eastmoney'
 def _resolve_financial_backend(backend):
     if backend is None:
         backend = FINANCIAL_DEFAULT_BACKEND
-    if backend not in ('eastmoney', 'legacy'):
+    if backend not in ('eastmoney', 'sina_report', 'legacy'):
         raise ValueError('unknown financial backend: {}'.format(backend))
     return backend
 
@@ -145,15 +148,37 @@ class NeteaseStockInfo(CnStockBase):
 
     @classmethod
     def latest(cls, indices, method=None, backend=None, session=None,
-               timeout=30, **kwargs):
+               timeout=30, fallback=True, **kwargs):
+        import requests
+        from cn_stock_src import CnStockHttpError
+        resolved = _resolve_financial_backend(backend)
         if isinstance(indices, str):
             indices = [indices]
-        if _resolve_financial_backend(backend) == 'eastmoney':
-            if len(indices) != 1:
-                raise ValueError('only accept one stock per request.')
+        if len(indices) != 1 and resolved != 'legacy':
+            raise ValueError('only accept one stock per request.')
+        if resolved == 'sina_report':
+            from cn_stock_src.netease.sina_report import fetch_sina_report_financial
+            return fetch_sina_report_financial(indices[0], timeout=timeout,
+                                               method=method, session=session)
+        if resolved == 'eastmoney':
             from cn_stock_src.netease.eastmoney import fetch_eastmoney_financial
-            return fetch_eastmoney_financial(indices[0], timeout=timeout,
-                                             method=method, session=session)
+            try:
+                df = fetch_eastmoney_financial(indices[0], timeout=timeout,
+                                               method=method, session=session)
+                if not df.empty:
+                    return df
+                if not fallback:
+                    raise ValueError('eastmoney returned empty financial data')
+                log.warning('eastmoney financial stage failed (empty data), falling back to sina_report')
+            except Exception as exc:
+                retryable = isinstance(exc, (CnStockHttpError, ValueError,
+                                             requests.exceptions.RequestException))
+                if not fallback or not retryable:
+                    raise
+                log.warning('eastmoney financial stage failed (%s), falling back to sina_report', exc)
+            from cn_stock_src.netease.sina_report import fetch_sina_report_financial
+            return fetch_sina_report_financial(indices[0], timeout=timeout,
+                                               method=method, session=session)
         return super(NeteaseStockInfo, cls).latest(
             indices, method=method, timeout=timeout, session=session, **kwargs)
 

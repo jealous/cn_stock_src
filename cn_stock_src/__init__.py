@@ -33,7 +33,8 @@ def latest_company_info(*indices):
     return sina.latest_company_info(*indices)
 
 
-def financial_info(index, backend=None, method=None, session=None, timeout=30):
+def financial_info(index, backend=None, method=None, session=None, timeout=30,
+                   fallback=True):
     """get company financial info (Eastmoney F10 by default; 'legacy' for Netease HTML)
 
     :param index: stock index
@@ -42,7 +43,8 @@ def financial_info(index, backend=None, method=None, session=None, timeout=30):
     """
     from cn_stock_src import netease
     return netease.NeteaseStockInfo.latest(index, backend=backend, method=method,
-                                           session=session, timeout=timeout)
+                                           session=session, timeout=timeout,
+                                           fallback=fallback)
 
 
 def daily_k_line(*indices, **kwargs):
