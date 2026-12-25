@@ -24,6 +24,11 @@ def multi_thread(func, items, call_back=None, thread_count=None):
     return results
 
 
+def to_int_date(date_str):
+    """Convert YYYY-MM-DD (or YYYY/MM/DD, optional time suffix) to int YYYYMMDD."""
+    return int(date_str[:10].replace('-', '').replace('/', ''))
+
+
 def get_file_dir(f):
     return os.path.dirname(os.path.realpath(f))
 

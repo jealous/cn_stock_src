@@ -15,16 +15,14 @@ class MockResponse(object):
 
 class SinaStockTest(TestCase):
     def test_latest(self):
-        """
-        this case requires network connection
-        :return:
-        """
+        """Parse a captured Sina quote fixture offline."""
         body = read_file_in_same_dir(__file__, 'sina_stock_detail.txt')
+        body = body.encode('ascii').decode('unicode_escape')
         data = SinaStock._parse(body)
         assert_that(len(data), equal_to(2))
 
-        stock = data.ix['sh999999']
-        assert_that(stock['name'], equal_to('\u6d66\u53d1\u94f6\u884c'))
+        stock = data.loc['sh999999']
+        assert_that(stock['name'], equal_to('浦发银行'))
         assert_that(stock.open, equal_to(14.58))
         assert_that(stock.price, equal_to(14.47))
         assert_that(stock.close, equal_to(14.42))

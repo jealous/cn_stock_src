@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+testpaths = ["test"]
+python_files = ["test_*.py"]
+addopts = "-m 'not live'"
+markers = [
+    "live: opt-in network tests",
+]

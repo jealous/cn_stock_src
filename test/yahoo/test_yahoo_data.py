@@ -32,6 +32,6 @@ class YahooStockTest(TestCase):
         df = YahooStock.daily_k_line('sh600010', method=self.get_mock_input)
         assert_that(df.columns.name, equal_to('sh600010'))
         assert_that(len(df), equal_to(5))
-        record = df.ix[20150206]
-        assert_that(record.ix['open'], equal_to(4.94))
-        assert_that(record.ix['adjClose'], equal_to(4.74))
+        record = df.loc[20150206]
+        assert_that(record.loc['open'], equal_to(4.94))
+        assert_that(record.loc['adjClose'], equal_to(4.74))

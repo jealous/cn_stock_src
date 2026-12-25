@@ -8,10 +8,9 @@ YahooStock.retrieve_data('sh600000')
 """
 from six import StringIO
 import logging
-import int_date
 import requests
 import pandas as pd
-from cn_stock_src.cn_stock_util import YAHOO_K_LINE_COLUMNS
+from cn_stock_src.cn_stock_util import YAHOO_K_LINE_COLUMNS, to_int_date
 
 __author__ = 'Cedric Zhuang'
 
@@ -41,9 +40,8 @@ class YahooStock(object):
         :return: updated data frame
         """
         df.columns = YAHOO_K_LINE_COLUMNS
-        df['date'] = df.date.apply(int_date.to_int_date)
-        df.set_index('date', inplace=True)
-        df.sort_index(inplace=True)
+        df['date'] = df.date.apply(to_int_date)
+        df = df.set_index('date').sort_index()
         return df[df.volume != 0]
 
     @staticmethod

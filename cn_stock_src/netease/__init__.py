@@ -11,10 +11,9 @@ from six import iteritems
 from six import string_types
 from pandas import DataFrame
 from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS, \
-    NETEASE_STOCK_INFO_COLUMNS
+    NETEASE_STOCK_INFO_COLUMNS, to_int_date
 from cn_stock_src.cn_stock_base import CnStockBase
 import json
-import int_date
 import re
 import numpy as np
 
@@ -86,10 +85,10 @@ class NeteaseStock(CnStockBase):
                     stock['ask4'],
                     stock['askvol5'],
                     stock['ask5'],
-                    int_date.to_int_date(s_date),
+                    to_int_date(s_date),
                     s_time]
             index = '{}{}'.format(stock['type'].lower(), stock['symbol'])
-            stocks.ix[index] = data
+            stocks.loc[index] = data
         return stocks
 
     @classmethod
@@ -170,8 +169,7 @@ class NeteaseStockInfo(CnStockBase):
             data_array.insert(0, [stock_name] * len(data_array[0]))
             data_array = np.array(data_array).T
         df = DataFrame(data_array, columns=NETEASE_STOCK_INFO_COLUMNS)
-        df.set_index('date', inplace=True)
-        return df
+        return df.set_index('date')
 
     @classmethod
     def _get_stock_name(cls, text):
@@ -188,7 +186,7 @@ class NeteaseStockInfo(CnStockBase):
         if value == '--':
             value = None
         elif '-' in value and not value.startswith('-'):
-            value = int_date.to_int_date(value)
+            value = to_int_date(value)
         elif len(value) > 0:
             if ',' in value:
                 value = value.replace(',', '')

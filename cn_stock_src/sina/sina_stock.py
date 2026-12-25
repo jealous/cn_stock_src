@@ -10,9 +10,8 @@ SinaStock.retrieve_data('sh600000')
 """
 import logging
 import re
-import int_date
 from pandas import DataFrame
-from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS
+from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS, to_int_date
 from cn_stock_src.cn_stock_base import CnStockBase
 
 __author__ = 'Cedric Zhuang'
@@ -52,9 +51,9 @@ class SinaStock(CnStockBase):
             result = [data_array[0]]
             result.extend(map(float, data_array[1:6]))
             result.extend(map(float, data_array[8:30]))
-            result.extend([int_date.to_int_date(data_array[30]),
+            result.extend([to_int_date(data_array[30]),
                            data_array[31]])
-            ret.ix[index] = result
+            ret.loc[index] = result
         return ret
 
     @classmethod

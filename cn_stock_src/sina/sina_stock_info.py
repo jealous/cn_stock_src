@@ -75,7 +75,7 @@ class SinaStockInfo(SinaStock):
             data_array = data.split(',')[:32]
             data_array[2:11] = map(float, data_array[2:11])
             data_array[12:] = map(float, data_array[12:])
-            ret.ix[index] = data_array
+            ret.loc[index] = data_array
         return ret
 
     @classmethod

@@ -1,7 +1,6 @@
 import logging
 import os
 from struct import calcsize, unpack
-from math import floor
 from pandas import DataFrame
 
 __author__ = 'Cedric Zhuang'
@@ -81,14 +80,14 @@ def read_kline(filename):
 
 
 def tdx_day_2_int_day(tdx_day):
-    year = floor(tdx_day / 2048) + 2004
+    year = tdx_day // 2048 + 2004
     month_day = tdx_day % 2048
-    return year * 10000 + month_day
+    return int(year * 10000 + month_day)
 
 
 def tdx_time_2_int_time(tdx_minute):
-    hour = tdx_minute / 60
-    return hour * 100 + (tdx_minute % 60)
+    hour = tdx_minute // 60
+    return int(hour * 100 + tdx_minute % 60)
 
 
 def _get_index_from_filename(filename):
@@ -142,7 +141,7 @@ def read_minutes(filename):
                 break
     df = DataFrame(result)
     df.columns.name = index
-    df.set_index(['day', 'minute'], inplace=True)
+    df = df.set_index(['day', 'minute'])
     return df
 
 
