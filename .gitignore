@@ -16,3 +16,5 @@ junit-result.xml
 htmlcov/
 .coverage
 .coverage.*
+# Local data-source probing scratch (never commit)
+data source test/

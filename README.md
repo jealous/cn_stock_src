@@ -292,3 +292,12 @@ https://github.com/jealous/cn_stock_src
 Contact author:
 
 cedric.zhuang@gmail.com
+
+
+## License and attribution
+
+This repository is forked from [jealous/cn_stock_src](https://github.com/jealous/cn_stock_src)
+by Cedric Zhuang, which declares the BSD license in `setup.py` and PyPI metadata.
+
+This fork is distributed under the BSD 3-Clause License; see [LICENSE](LICENSE)
+for the full text and copyright notices.
