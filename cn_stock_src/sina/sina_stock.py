@@ -62,7 +62,9 @@ class SinaStock(CnStockBase):
                            data_array[31]])
             rows.append(result)
             labels.append(index)
-        return DataFrame(rows, index=labels, columns=TRADE_DETAIL_COLUMNS)
+        df = DataFrame(rows, index=labels, columns=TRADE_DETAIL_COLUMNS)
+        df.attrs['source'] = 'sina'
+        return df
 
     @classmethod
     def _join_indices(cls, indices):

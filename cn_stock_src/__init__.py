@@ -11,15 +11,15 @@ __all__ = [
     'CnStockGeoBlockError']
 
 
-def latest(*indices):
-    """ Get the latest stock data
+def latest(*indices, fallback=True, **kwargs):
+    """ Get the latest stock data (Sina with Tencent fallback by default)
 
     Check readme for sample and output.
     :param indices: stock indices
     :return: data frame containing the latest stock data
     """
     from cn_stock_src import sina
-    return sina.latest(*indices)
+    return sina.latest(*indices, fallback=fallback, **kwargs)
 
 
 def latest_company_info(*indices):

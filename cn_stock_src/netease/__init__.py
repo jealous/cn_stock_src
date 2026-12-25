@@ -55,9 +55,11 @@ class NeteaseStock(CnStockBase):
         return cls._BASE
 
     @classmethod
-    def latest(cls, indices, method=None, backend=None, **kwargs):
+    def latest(cls, indices, method=None, backend=None, fallback=True, **kwargs):
         if _resolve_backend(backend) == 'sina':
-            return SinaStock.latest(indices, method=method, **kwargs)
+            from cn_stock_src import sina as sina_pkg
+            return sina_pkg.latest(*indices, fallback=fallback, method=method,
+                                   **kwargs)
         return super(NeteaseStock, cls).latest(indices, method=method, **kwargs)
 
     @classmethod
