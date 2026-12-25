@@ -48,33 +48,32 @@ def read_kline(filename):
     :param filename: filename of .day file
     :return: converted data frame
     """
+    # .day binary layout: 8 fields, 4 bytes each -> 32 bytes per record.
     data_struct = 'IIIIIfII'
-    data_size = calcsize(data_struct)
+    data_size = calcsize(data_struct)  # 32
     index = _get_index_from_filename(filename)
-    with open(filename, 'rb') as f:
-        result = []
-        factor = 100.0
-        try:
-            while 1:
-                byte = f.read(data_size)
-                if byte:
-                    data = unpack(data_struct, byte)
-                    (date, open_pri, high_pri, low_pri,
-                     close_pri, amount, volume, reserve) = data
-                    value = {'date': date,
-                             'high': high_pri / factor,
-                             'low': low_pri / factor,
-                             'close': close_pri / factor,
-                             'amount': amount,
-                             'open': open_pri / factor,
-                             'volume': volume}
-                    result.append(value)
-                else:
-                    break
-        except RuntimeError as e:
-            log.exception("exception happens while reading: {}"
-                          .format(filename), e)
-    df = DataFrame(result).set_index('date')
+    columns = ['high', 'low', 'close', 'amount', 'open', 'volume']
+    raw = _read_aligned_bytes(filename, data_size)
+    factor = 100.0
+    result = []
+    for offset in range(0, len(raw), data_size):
+        (date, open_pri, high_pri, low_pri,
+         close_pri, amount, volume, reserve) = unpack(data_struct,
+                                                      raw[offset:offset + data_size])
+        result.append({'date': date,
+                       'high': high_pri / factor,
+                       'low': low_pri / factor,
+                       'close': close_pri / factor,
+                       'amount': amount,
+                       'open': open_pri / factor,
+                       'volume': volume})
+    if not result:
+        df = DataFrame({c: [] for c in columns + ['date']}).astype(float)
+        df['date'] = df['date'].astype('int64')
+        df = df.set_index('date')
+        df['volume'] = df['volume'].astype('int64')
+    else:
+        df = DataFrame(result).set_index('date')
     df.columns.name = index
     return df
 
@@ -96,6 +95,18 @@ def _get_index_from_filename(filename):
     return stock
 
 
+def _read_aligned_bytes(filename, data_size):
+    # Missing files raise FileNotFoundError with the full path from open().
+    with open(filename, 'rb') as f:
+        raw = f.read()
+    extra = len(raw) % data_size
+    if extra:
+        log.warning("ignoring %d trailing partial-record bytes in %s",
+                    extra, filename)
+        raw = raw[:len(raw) - extra]
+    return raw
+
+
 def read_minutes(filename):
     """ Read minutes data from TDX data file
 
@@ -114,34 +125,33 @@ def read_minutes(filename):
                      file with minutes data
     :return: pandas DataFrame with detail data.
     """
+    # .lc5/.lc1 layout: hhfffffq padded to 8-byte q alignment -> 32 bytes, not 16.
     lc5_struct = 'hhfffffq'
-    lc5_size = calcsize(lc5_struct)
+    lc5_size = calcsize(lc5_struct)  # 32
     index = _get_index_from_filename(filename)
-    with open(filename, 'rb') as f:
-        result = []
-        count = 0
-        while 1:
-            byte = f.read(lc5_size)
-            count += 1
-            if byte:
-                fz_data = unpack(lc5_struct, byte)
-                (day, minute, open_pri,
-                 high_pri, low_pri, close_pri,
-                 amount, volume) = fz_data
-                value = {'day': tdx_day_2_int_day(day),
-                         'minute': tdx_time_2_int_time(minute),
-                         'open': round(open_pri, 2),
-                         'high': round(high_pri, 2),
-                         'low': round(low_pri, 2),
-                         'close': round(close_pri, 2),
-                         'amount': amount,
-                         'volume': volume}
-                result.append(value)
-            else:
-                break
-    df = DataFrame(result)
+    columns = ['open', 'high', 'low', 'close', 'amount', 'volume']
+    raw = _read_aligned_bytes(filename, lc5_size)
+    result = []
+    for offset in range(0, len(raw), lc5_size):
+        (day, minute, open_pri, high_pri, low_pri, close_pri,
+         amount, volume) = unpack(lc5_struct, raw[offset:offset + lc5_size])
+        result.append({'day': tdx_day_2_int_day(day),
+                       'minute': tdx_time_2_int_time(minute),
+                       'open': round(open_pri, 2),
+                       'high': round(high_pri, 2),
+                       'low': round(low_pri, 2),
+                       'close': round(close_pri, 2),
+                       'amount': amount,
+                       'volume': volume})
+    if not result:
+        df = DataFrame({c: [] for c in ['day', 'minute'] + columns}).astype(float)
+        df['day'] = df['day'].astype('int64')
+        df['minute'] = df['minute'].astype('int64')
+        df = df.set_index(['day', 'minute'])
+        df['volume'] = df['volume'].astype('int64')
+    else:
+        df = DataFrame(result).set_index(['day', 'minute'])
     df.columns.name = index
-    df = df.set_index(['day', 'minute'])
     return df
 
 
