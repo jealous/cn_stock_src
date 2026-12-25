@@ -117,26 +117,68 @@ class YahooStock(object):
         return df
 
     @staticmethod
-    def daily_k_line(index, protocol=None, method=None, session=None, timeout=30,
-                     drop_zero_volume=False):
-        """get daily K line from Yahoo Finance v8 chart API.
+    def _fetch_primary(index, method=None, session=None, timeout=30,
+                       drop_zero_volume=False, use_tls_client=False,
+                       use_cookie_crumb=False):
+        import requests
+        from cn_stock_src import CnStockHttpError, CnStockGeoBlockError
 
-        :param index: stock index like sh600000
-        :param protocol: ignored legacy parameter, kept for call compatibility
-        :param method: optional transport callable injection (debug/tests)
-        :param session: optional session object with .get(url, headers, timeout)
-        :param timeout: request timeout in seconds
-        :param drop_zero_volume: drop suspended (volume==0) days if True
-        :return: DataFrame with columns open, high, low, close, volume, adjClose and int date index
-        """
         yahoo_index = YahooStock._index_converter(index)
         params = {'period1': 0, 'period2': int(time.time()), 'interval': '1d'}
-        request_url = '{}?{}'.format(YahooStock._CHART_URL.format(yahoo_index),
-                                     urlencode(params))
-        log.debug("url: %s", request_url)
-        body = request_text(request_url, headers=YahooStock._HEADERS,
-                            encoding='utf-8', timeout=timeout,
-                            method=_adapt_legacy_method(method), session=session)
+        base_url = YahooStock._CHART_URL.format(yahoo_index)
+
+        effective_method = method
+        if use_tls_client and method is None:
+            try:
+                import curl_cffi.requests as crequests
+
+                def tls_method(url, headers=None, timeout=30):
+                    return crequests.get(url, headers=headers, timeout=timeout,
+                                         impersonate='chrome')
+                effective_method = tls_method
+            except ImportError:
+                log.warning('curl_cffi not installed; using default transport')
+
+        def fetch_url(extra=None, session_obj=session):
+            merged = dict(params)
+            if extra:
+                merged.update(extra)
+            url = '{}?{}'.format(base_url, urlencode(merged))
+            return request_text(url, headers=YahooStock._HEADERS, encoding='utf-8',
+                                timeout=timeout,
+                                method=_adapt_legacy_method(effective_method),
+                                session=session_obj)
+
+        try:
+            body = fetch_url()
+        except CnStockHttpError as exc:
+            # Only non-geo-block 401/403 may try cookie/crumb, at most once.
+            if (not use_cookie_crumb or isinstance(exc, CnStockGeoBlockError)
+                    or exc.status_code not in (401, 403)):
+                raise
+            cookie_url = 'https://fc.yahoo.com'
+            host_root = base_url.split('/v8/')[0]
+            if effective_method is not None:
+                _adapt_legacy_method(effective_method)(cookie_url,
+                                                       headers=YahooStock._HEADERS,
+                                                       timeout=timeout)
+                crumb = request_text(host_root + '/v1/test/getcrumb',
+                                     headers=YahooStock._HEADERS,
+                                     encoding='utf-8', timeout=timeout,
+                                     method=_adapt_legacy_method(effective_method),
+                                     session=None).strip()
+                body = fetch_url({'crumb': crumb})
+            else:
+                # Reuse one session so Set-Cookie from fc.yahoo.com is sent back.
+                cookie_session = session if session is not None else requests.Session()
+                cookie_session.get(cookie_url, headers=YahooStock._HEADERS,
+                                   timeout=timeout)
+                crumb = request_text(host_root + '/v1/test/getcrumb',
+                                     headers=YahooStock._HEADERS, encoding='utf-8',
+                                     timeout=timeout, method=None,
+                                     session=cookie_session).strip()
+                body = fetch_url({'crumb': crumb}, session_obj=cookie_session)
+
         if body.lstrip().startswith('{'):
             return YahooStock._parse_v8(body, index, drop_zero_volume)
         df = pd.read_csv(StringIO(body))
@@ -144,6 +186,59 @@ class YahooStock(object):
         df.columns.name = index
         df.attrs['source'] = 'yahoo'
         return df
+
+    @staticmethod
+    def daily_k_line(index, protocol=None, method=None, session=None, timeout=30,
+                     drop_zero_volume=False, fallback=True, use_tls_client=False,
+                     use_cookie_crumb=False):
+        """get daily K line (Yahoo v8 primary; optional fallback to Sina then Tencent).
+
+        Fallback order with fallback=True: Yahoo -> Sina unadjusted -> Tencent qfq.
+        Sina adjClose is close (unadjusted); Tencent adjClose is close (already qfq).
+        """
+        import requests
+        from cn_stock_src import CnStockHttpError, CnStockGeoBlockError
+        from cn_stock_src.sina.sina_stock import fetch_daily_k_line as sina_kline
+        from cn_stock_src.tencent import daily_k_line as tencent_kline
+
+        def is_transient_or_parse_error(exc):
+            if isinstance(exc, CnStockGeoBlockError):
+                return True
+            if isinstance(exc, CnStockHttpError):
+                return (exc.status_code in (401, 403, 429)
+                        or 500 <= exc.status_code < 600)
+            return isinstance(exc, (ValueError, requests.exceptions.RequestException,
+                                    KeyError, TypeError))
+
+        try:
+            df = YahooStock._fetch_primary(
+                index, method=method, session=session, timeout=timeout,
+                drop_zero_volume=drop_zero_volume, use_tls_client=use_tls_client,
+                use_cookie_crumb=use_cookie_crumb)
+            if not df.empty:
+                return df
+            if not fallback:
+                raise ValueError('yahoo returned empty k-line data for {}'.format(index))
+            log.warning('yahoo k-line stage failed: empty data, falling back to sina')
+        except Exception as exc:
+            if not fallback or not is_transient_or_parse_error(exc):
+                raise
+            log.warning('yahoo k-line stage failed (%s), falling back to sina', exc)
+
+        try:
+            df_sina = sina_kline(index, timeout=timeout, method=method,
+                                 session=session,
+                                 drop_zero_volume=drop_zero_volume)
+            if not df_sina.empty:
+                return df_sina
+            log.warning('sina k-line stage failed: empty data, falling back to tencent')
+        except Exception as exc:
+            if not is_transient_or_parse_error(exc):
+                raise
+            log.warning('sina k-line stage failed (%s), falling back to tencent', exc)
+
+        return tencent_kline(index, timeout=timeout, method=method,
+                             session=session, drop_zero_volume=drop_zero_volume)
 
     @staticmethod
     def _index_converter(index):

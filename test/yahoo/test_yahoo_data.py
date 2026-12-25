@@ -160,6 +160,6 @@ class YahooV8ChartTest(TestCase):
 
         with patch('time.sleep') as mock_sleep:
             with self.assertRaises(CnStockGeoBlockError):
-                YahooStock.daily_k_line('sh600010', method=geo)
+                YahooStock.daily_k_line('sh600010', method=geo, fallback=False)
             assert_that(geo_attempts, equal_to([1]))
             mock_sleep.assert_not_called()
