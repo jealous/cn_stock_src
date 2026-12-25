@@ -1,23 +1,25 @@
 # coding=utf-8
-from cn_stock_util import CnStockHttpError as CnStockHttpError
+from cn_stock_src.cn_stock_util import CnStockHttpError as CnStockHttpError
+from cn_stock_src.cn_stock_util import CnStockGeoBlockError as CnStockGeoBlockError
 
 __author__ = 'Cedric Zhuang'
 
 __all__ = [
     'latest',
     'latest_company_info',
-    'CnStockHttpError']
+    'CnStockHttpError',
+    'CnStockGeoBlockError']
 
 
-def latest(*indices):
-    """ Get the latest stock data
+def latest(*indices, fallback=True, **kwargs):
+    """ Get the latest stock data (Sina with Tencent fallback by default)
 
     Check readme for sample and output.
     :param indices: stock indices
     :return: data frame containing the latest stock data
     """
     from cn_stock_src import sina
-    return sina.latest(*indices)
+    return sina.latest(*indices, fallback=fallback, **kwargs)
 
 
 def latest_company_info(*indices):
@@ -31,17 +33,21 @@ def latest_company_info(*indices):
     return sina.latest_company_info(*indices)
 
 
-def financial_info(index):
-    """ get the company financial info for index
+def financial_info(index, backend=None, method=None, session=None, timeout=30,
+                   fallback=True):
+    """get company financial info (Eastmoney F10 by default; 'legacy' for Netease HTML)
 
     :param index: stock index
-    :return: data frame containing financial data by season
+    :param backend: optional backend name ('eastmoney', 'sina_report' or 'legacy')
+    :return: data frame containing financial data by report period
     """
     from cn_stock_src import netease
-    return netease.NeteaseStockInfo.latest(index)
+    return netease.NeteaseStockInfo.latest(index, backend=backend, method=method,
+                                           session=session, timeout=timeout,
+                                           fallback=fallback)
 
 
-def daily_k_line(*indices):
+def daily_k_line(*indices, **kwargs):
     """ Get the k line for stock indices
 
     Check readme for sample output.
@@ -50,7 +56,7 @@ def daily_k_line(*indices):
     """
     from cn_stock_src import yahoo
     for index in indices:
-        yield yahoo.daily_k_line(index)
+        yield yahoo.daily_k_line(index, **kwargs)
 
 
 def tdx(install_root_folder):

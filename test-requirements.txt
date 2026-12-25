@@ -1,3 +1,5 @@
+# pyproject.toml (project.optional-dependencies.dev) is the source of truth for test dependencies.
 pytest
 pytest-cov
 PyHamcrest
+ruff

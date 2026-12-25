@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cn_stock_src"
+dynamic = []
+version = "0.2.0"
+description = "Utility for retrieving basic China stock data from different sources."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+authors = [{ name = "Cedric Zhuang" }]
+dependencies = [
+    "requests",
+    "pandas>=2.2,<4",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/jealous/cn_stock_src"
+
+[project.optional-dependencies]
+yahoo-tls = ["curl_cffi>=0.9"]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "PyHamcrest",
+    "ruff",
+    "build",
+]
+
+[tool.setuptools.packages.find]
+include = ["cn_stock_src*"]
+exclude = ["test*", "data source test*"]
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["data source test"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"cn_stock_src/netease/__init__.py" = ["F401"]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+python_files = ["test_*.py"]
+addopts = "-m 'not live'"
+markers = [
+    "live: opt-in network tests",
+]

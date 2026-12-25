@@ -7,24 +7,45 @@ NeteaseStock.latest(['sh600000', 'sh600010'])
 ```
 
 """
-from six import iteritems
-from six import string_types
 from pandas import DataFrame
 from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS, \
-    NETEASE_STOCK_INFO_COLUMNS
+    NETEASE_STOCK_INFO_COLUMNS, to_int_date
 from cn_stock_src.cn_stock_base import CnStockBase
+from cn_stock_src.sina.sina_stock import SinaStock
 import json
-import int_date
+import os
 import re
 import numpy as np
+import logging
+
+log = logging.getLogger(__name__)
 
 __author__ = 'Cedric Zhuang'
 
 __all__ = ["latest"]
 
+DEFAULT_BACKEND = 'sina'
+FINANCIAL_DEFAULT_BACKEND = 'eastmoney'
 
-def latest(*indices):
-    return NeteaseStock.latest(indices)
+
+def _resolve_financial_backend(backend):
+    if backend is None:
+        backend = FINANCIAL_DEFAULT_BACKEND
+    if backend not in ('eastmoney', 'sina_report', 'legacy'):
+        raise ValueError('unknown financial backend: {}'.format(backend))
+    return backend
+
+
+def _resolve_backend(backend):
+    if backend is None:
+        backend = os.environ.get('CN_STOCK_NETEASE_BACKEND', DEFAULT_BACKEND)
+    if backend not in ('sina', 'legacy'):
+        raise ValueError('unknown netease backend: {}'.format(backend))
+    return backend
+
+
+def latest(*indices, **kwargs):
+    return NeteaseStock.latest(indices, **kwargs)
 
 
 class NeteaseStock(CnStockBase):
@@ -35,8 +56,12 @@ class NeteaseStock(CnStockBase):
         return cls._BASE
 
     @classmethod
-    def _get_batch_size(cls):
-        return 200
+    def latest(cls, indices, method=None, backend=None, fallback=True, **kwargs):
+        if _resolve_backend(backend) == 'sina':
+            from cn_stock_src import sina as sina_pkg
+            return sina_pkg.latest(*indices, fallback=fallback, method=method,
+                                   **kwargs)
+        return super(NeteaseStock, cls).latest(indices, method=method, **kwargs)
 
     @classmethod
     def _join_indices(cls, indices):
@@ -56,7 +81,7 @@ class NeteaseStock(CnStockBase):
         stock_map = json.loads(body)
 
         stocks = DataFrame(columns=TRADE_DETAIL_COLUMNS)
-        for name, stock in iteritems(stock_map):
+        for name, stock in stock_map.items():
             s_date, s_time = stock['time'].split(' ')
             data = [stock['name'],
                     stock['open'],
@@ -86,10 +111,10 @@ class NeteaseStock(CnStockBase):
                     stock['ask4'],
                     stock['askvol5'],
                     stock['ask5'],
-                    int_date.to_int_date(s_date),
+                    to_int_date(s_date),
                     s_time]
             index = '{}{}'.format(stock['type'].lower(), stock['symbol'])
-            stocks.ix[index] = data
+            stocks.loc[index] = data
         return stocks
 
     @classmethod
@@ -120,12 +145,44 @@ class NeteaseStockInfo(CnStockBase):
     _BASE = "http://quotes.money.163.com/f10/zycwzb_{},report.html"
 
     @classmethod
-    def _get_base(cls):
-        return cls._BASE
+    def latest(cls, indices, method=None, backend=None, session=None,
+               timeout=30, fallback=True, **kwargs):
+        import requests
+        from cn_stock_src import CnStockHttpError
+        resolved = _resolve_financial_backend(backend)
+        if isinstance(indices, str):
+            indices = [indices]
+        if len(indices) != 1 and resolved != 'legacy':
+            raise ValueError('only accept one stock per request.')
+        if resolved == 'sina_report':
+            from cn_stock_src.netease.sina_report import fetch_sina_report_financial
+            return fetch_sina_report_financial(indices[0], timeout=timeout,
+                                               method=method, session=session)
+        if resolved == 'eastmoney':
+            from cn_stock_src.netease.eastmoney import fetch_eastmoney_financial
+            try:
+                df = fetch_eastmoney_financial(indices[0], timeout=timeout,
+                                               method=method, session=session)
+                if not df.empty:
+                    return df
+                if not fallback:
+                    raise ValueError('eastmoney returned empty financial data')
+                log.warning('eastmoney financial stage failed (empty data), falling back to sina_report')
+            except Exception as exc:
+                retryable = isinstance(exc, (CnStockHttpError, ValueError,
+                                             requests.exceptions.RequestException))
+                if not fallback or not retryable:
+                    raise
+                log.warning('eastmoney financial stage failed (%s), falling back to sina_report', exc)
+            from cn_stock_src.netease.sina_report import fetch_sina_report_financial
+            return fetch_sina_report_financial(indices[0], timeout=timeout,
+                                               method=method, session=session)
+        return super(NeteaseStockInfo, cls).latest(
+            indices, method=method, timeout=timeout, session=session, **kwargs)
 
     @classmethod
-    def _get_batch_size(cls):
-        return 1
+    def _get_base(cls):
+        return cls._BASE
 
     @classmethod
     def _join_indices(cls, indices):
@@ -160,7 +217,7 @@ class NeteaseStockInfo(CnStockBase):
             line = line.strip()
             for value in re.findall(value_pattern, line):
                 value = cls._normalize(value)
-                if isinstance(value, string_types) and len(value) == 0:
+                if isinstance(value, str) and len(value) == 0:
                     continue
                 data.append(value)
             if len(data) > 0:
@@ -170,8 +227,7 @@ class NeteaseStockInfo(CnStockBase):
             data_array.insert(0, [stock_name] * len(data_array[0]))
             data_array = np.array(data_array).T
         df = DataFrame(data_array, columns=NETEASE_STOCK_INFO_COLUMNS)
-        df.set_index('date', inplace=True)
-        return df
+        return df.set_index('date')
 
     @classmethod
     def _get_stock_name(cls, text):
@@ -188,7 +244,7 @@ class NeteaseStockInfo(CnStockBase):
         if value == '--':
             value = None
         elif '-' in value and not value.startswith('-'):
-            value = int_date.to_int_date(value)
+            value = to_int_date(value)
         elif len(value) > 0:
             if ',' in value:
                 value = value.replace(',', '')

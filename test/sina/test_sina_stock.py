@@ -15,16 +15,14 @@ class MockResponse(object):
 
 class SinaStockTest(TestCase):
     def test_latest(self):
-        """
-        this case requires network connection
-        :return:
-        """
+        """Parse a captured Sina quote fixture offline."""
         body = read_file_in_same_dir(__file__, 'sina_stock_detail.txt')
+        body = body.encode('ascii').decode('unicode_escape')
         data = SinaStock._parse(body)
         assert_that(len(data), equal_to(2))
 
-        stock = data.ix['sh999999']
-        assert_that(stock['name'], equal_to('\u6d66\u53d1\u94f6\u884c'))
+        stock = data.loc['sh999999']
+        assert_that(stock['name'], equal_to('浦发银行'))
         assert_that(stock.open, equal_to(14.58))
         assert_that(stock.price, equal_to(14.47))
         assert_that(stock.close, equal_to(14.42))
@@ -57,3 +55,59 @@ class SinaStockTest(TestCase):
 
         assert_that(stock.date, equal_to(20150130))
         assert_that(stock.time, equal_to('15:03:04'))
+
+
+class SinaStockLivePayloadTest(TestCase):
+    """Offline tests on 2026-12-25 capture from https://hq.sinajs.cn/list=... ."""
+
+    def _make_method(self, fixture_name):
+        calls = []
+        raw = read_file_in_same_dir(__file__, fixture_name).encode('gb18030')
+
+        class Resp(object):
+            status_code = 200
+            content = raw
+
+        def method(url, headers=None, timeout=None):
+            calls.append((url, headers, timeout))
+            return Resp()
+        return method, calls
+
+    def test_live_payload_schema_names_and_dtypes(self):
+        from pandas.api.types import is_numeric_dtype
+        from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS
+        method, calls = self._make_method('sina_quote_live.txt')
+        data = SinaStock.latest(['sh600000', 'sz000001', 'sh000000'], method=method)
+
+        assert_that(list(data.columns), equal_to(TRADE_DETAIL_COLUMNS))
+        assert_that(list(data.index), equal_to(['sh600000', 'sz000001']))
+        assert_that(calls[0][0],
+                    equal_to('https://hq.sinajs.cn/list=sh600000,sz000001,sh000000'))
+        assert_that(calls[0][1]['Referer'], equal_to('https://finance.sina.com.cn'))
+        self.assertIn('Mozilla', calls[0][1]['User-Agent'])
+
+        sh = data.loc['sh600000']
+        assert_that(sh['name'], equal_to('浦发银行'))
+        assert_that(sh['open'], equal_to(10.83))
+        assert_that(sh['close'], equal_to(10.81))
+        assert_that(sh['price'], equal_to(10.90))
+        assert_that(sh['high'], equal_to(11.00))
+        assert_that(sh['low'], equal_to(10.81))
+        assert_that(sh['volume'], equal_to(40113771))
+        assert_that(sh['date'], equal_to(20261225))
+        assert_that(sh['time'], equal_to('15:34:58'))
+        assert_that(data.loc['sz000001']['name'], equal_to('平安银行'))
+        for col in data.columns:
+            if col not in ('name', 'time'):
+                self.assertTrue(is_numeric_dtype(data[col]), col)
+
+    def test_empty_symbol_skipped_consistently(self):
+        fields = [str(i) for i in range(32)]
+        fields[0], fields[30], fields[31] = '平安银行', '2015-01-30', '15:03:04'
+        body = ('var hq_str_sh600000="";\n'
+                'var hq_str_sz000001="' + ','.join(fields) + '";')
+        data = SinaStock._parse(body)
+        assert_that(list(data.index), equal_to(['sz000001']))
+
+    def test_malformed_body_raises_value_error(self):
+        self.assertRaises(ValueError, SinaStock._parse, 'garbage body')

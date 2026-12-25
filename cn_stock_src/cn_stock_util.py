@@ -2,26 +2,15 @@
 from __future__ import unicode_literals
 import logging.config
 import os
-from multiprocessing import Pool, cpu_count
 
 __author__ = 'Cedric Zhuang'
 
 __all__ = ['CnStockHttpError']
 
 
-def get_thread_count():
-    return cpu_count() + 2
-
-
-def multi_thread(func, items, call_back=None, thread_count=None):
-    if thread_count is None:
-        thread_count = get_thread_count()
-
-    executor = Pool(thread_count)
-    results = executor.map(func, items)
-    if call_back is not None:
-        results = executor.map(call_back, results)
-    return results
+def to_int_date(date_str):
+    """Convert YYYY-MM-DD (or YYYY/MM/DD, optional time suffix) to int YYYYMMDD."""
+    return int(date_str[:10].replace('-', '').replace('/', ''))
 
 
 def get_file_dir(f):
@@ -64,10 +53,19 @@ def config_logger():
 
 
 class CnStockHttpError(Exception):
-    def __init__(self, url, status_code):
+    def __init__(self, url, status_code, description=None):
+        self.url = url
+        self.status_code = status_code
+        self.description = description
         msg = ('request failed.  url: {}, response status code: {}'
                .format(url, status_code))
+        if description:
+            msg = '{}: {}'.format(msg, description)
         super(CnStockHttpError, self).__init__(msg)
+
+
+class CnStockGeoBlockError(CnStockHttpError):
+    """Raised on upstream geographic-block responses without retries."""
 
 
 TRADE_DETAIL_COLUMNS = ['name', 'open', 'close', 'price',
