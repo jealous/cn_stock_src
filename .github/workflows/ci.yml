@@ -72,15 +72,20 @@ jobs:
           import importlib.metadata as md
           import tempfile
           import cn_stock_src
-          from cn_stock_src.tdx import TdxDataSource
+          from cn_stock_src import tdx as top_tdx
 
           assert cn_stock_src.__file__.startswith("/tmp/wheel-smoke-venv/"), cn_stock_src.__file__
           dist = md.distribution("cn_stock_src")
           licenses = [f for f in (dist.files or []) if str(f).endswith("LICENSE")]
           assert licenses and all(dist.locate_file(f).is_file() for f in licenses)
+          from cn_stock_src.tdx import TdxDataSource
+
           source = TdxDataSource(tempfile.gettempdir())
           assert source._root == tempfile.gettempdir()
-          for fn in ("latest", "latest_company_info", "financial_info", "daily_k_line", "tdx"):
+          top_tdx_source = top_tdx(tempfile.gettempdir())
+          assert isinstance(top_tdx_source, TdxDataSource), type(top_tdx_source)
+          assert top_tdx_source._root == tempfile.gettempdir()
+          for fn in ("latest", "latest_company_info", "financial_info", "daily_k_line"):
               assert callable(getattr(cn_stock_src, fn)), fn
           print("Clean-venv smoke OK:", cn_stock_src.__file__)
           EOF
