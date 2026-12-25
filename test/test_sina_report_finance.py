@@ -4,7 +4,6 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 from hamcrest import assert_that, equal_to
-import pandas as pd
 
 import cn_stock_src
 from cn_stock_src import CnStockHttpError

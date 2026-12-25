@@ -1,5 +1,4 @@
 import os
-from six import next
 from unittest import TestCase
 from hamcrest import assert_that, equal_to, starts_with, ends_with, close_to
 from cn_stock_src.cn_stock_util import get_file_dir
@@ -87,7 +86,7 @@ class TdxSafetyTest(TestCase):
 
     def test_empty_partial_and_missing_files(self):
         import tempfile
-        from struct import pack, calcsize
+        from struct import pack
         from cn_stock_src.tdx import read_kline, read_minutes
         from pandas.api.types import is_numeric_dtype
 

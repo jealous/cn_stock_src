@@ -7,8 +7,6 @@ NeteaseStock.latest(['sh600000', 'sh600010'])
 ```
 
 """
-from six import iteritems
-from six import string_types
 from pandas import DataFrame
 from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS, \
     NETEASE_STOCK_INFO_COLUMNS, to_int_date
@@ -83,7 +81,7 @@ class NeteaseStock(CnStockBase):
         stock_map = json.loads(body)
 
         stocks = DataFrame(columns=TRADE_DETAIL_COLUMNS)
-        for name, stock in iteritems(stock_map):
+        for name, stock in stock_map.items():
             s_date, s_time = stock['time'].split(' ')
             data = [stock['name'],
                     stock['open'],
@@ -219,7 +217,7 @@ class NeteaseStockInfo(CnStockBase):
             line = line.strip()
             for value in re.findall(value_pattern, line):
                 value = cls._normalize(value)
-                if isinstance(value, string_types) and len(value) == 0:
+                if isinstance(value, str) and len(value) == 0:
                     continue
                 data.append(value)
             if len(data) > 0:

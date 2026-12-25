@@ -5,7 +5,6 @@ from urllib.parse import urlparse, parse_qs
 from unittest import TestCase
 from unittest.mock import patch
 from hamcrest import assert_that, equal_to
-import pytest
 
 from cn_stock_src import CnStockHttpError, CnStockGeoBlockError
 from cn_stock_src.yahoo import YahooStock
@@ -27,7 +26,6 @@ def valid_sina_body():
 
 class KlineFallbackTest(TestCase):
     def test_geo_block_skips_crumb_and_falls_back_order(self):
-        v8_json = read_file_in_same_dir(__file__, 'yahoo/yahoo_v8_kline.json')
         sina_json = read_file_in_same_dir(__file__, 'sina/sina_kline_live.json')
         tc_bundle = json.loads(read_file_in_same_dir(__file__, 'tencent/tencent_qfq_kline.json'))
         tc_body = json.dumps(tc_bundle['page1_sample'])

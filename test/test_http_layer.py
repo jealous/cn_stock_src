@@ -113,7 +113,6 @@ class HttpLayerTest(TestCase):
             assert_that(len(sleeps), equal_to(1))
 
         with patch('time.sleep') as mock_sleep:
-            err = None
             responses = [make_response(429, headers={'Retry-After': '4'}),
                          make_response(200, 'ok')]
             assert_that(request_text(
