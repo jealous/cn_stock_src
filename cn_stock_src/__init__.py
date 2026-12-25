@@ -45,7 +45,7 @@ def financial_info(index, backend=None, method=None, session=None, timeout=30):
                                            session=session, timeout=timeout)
 
 
-def daily_k_line(*indices):
+def daily_k_line(*indices, **kwargs):
     """ Get the k line for stock indices
 
     Check readme for sample output.
@@ -54,7 +54,7 @@ def daily_k_line(*indices):
     """
     from cn_stock_src import yahoo
     for index in indices:
-        yield yahoo.daily_k_line(index)
+        yield yahoo.daily_k_line(index, **kwargs)
 
 
 def tdx(install_root_folder):
