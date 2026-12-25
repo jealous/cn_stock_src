@@ -69,10 +69,19 @@ def config_logger():
 
 
 class CnStockHttpError(Exception):
-    def __init__(self, url, status_code):
+    def __init__(self, url, status_code, description=None):
+        self.url = url
+        self.status_code = status_code
+        self.description = description
         msg = ('request failed.  url: {}, response status code: {}'
                .format(url, status_code))
+        if description:
+            msg = '{}: {}'.format(msg, description)
         super(CnStockHttpError, self).__init__(msg)
+
+
+class CnStockGeoBlockError(CnStockHttpError):
+    """Raised on upstream geographic-block responses without retries."""
 
 
 TRADE_DETAIL_COLUMNS = ['name', 'open', 'close', 'price',

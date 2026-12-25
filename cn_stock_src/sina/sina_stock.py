@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 class SinaStock(CnStockBase):
     _BASE = "http://hq.sinajs.cn/list={}"
+    _ENCODING = 'gb18030'
 
     def __init__(self):
         super(SinaStock, self).__init__()

@@ -1,12 +1,14 @@
 # coding=utf-8
 from cn_stock_src.cn_stock_util import CnStockHttpError as CnStockHttpError
+from cn_stock_src.cn_stock_util import CnStockGeoBlockError as CnStockGeoBlockError
 
 __author__ = 'Cedric Zhuang'
 
 __all__ = [
     'latest',
     'latest_company_info',
-    'CnStockHttpError']
+    'CnStockHttpError',
+    'CnStockGeoBlockError']
 
 
 def latest(*indices):
