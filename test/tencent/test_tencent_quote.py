@@ -15,7 +15,7 @@ class TencentQuoteTest(TestCase):
 
     def test_30_columns_and_exact_unit_conversions(self):
         text = read_file_in_same_dir(__file__, 'tencent_quote_live.txt')
-        df = TencentStock.latest(['sh600000', 'sz000001'], method=_make_method(text.encode('gb18030')))
+        df = TencentStock.latest(['sh600000', 'sz000001'], method=_make_method(text))
         assert_that(list(df.columns), equal_to(TRADE_DETAIL_COLUMNS))
         assert_that(list(df.index), equal_to(['sh600000', 'sz000001']))
         assert_that(df.attrs.get('source'), equal_to('tencent'))
@@ -99,11 +99,12 @@ class TencentQuoteTest(TestCase):
     def test_sina_success_sets_source_attr(self):
         sina_text = read_file_in_same_dir(__file__, '../sina/sina_quote_live.txt')
         from cn_stock_src import latest
-        df = latest('sh600000', method=_make_method(sina_text.encode('gb18030')))
+        df = latest('sh600000', method=_make_method(sina_text))
         assert_that(df.attrs.get('source'), equal_to('sina'))
+        assert_that(df.loc['sh600000']['name'], equal_to('浦发银行'))
 
 
-def _make_method(raw):
-    def method(url, headers=None, timeout=None):
-        return SimpleNamespace(status_code=200, headers={}, content=raw)
+def _make_method(text):
+    def method(url):
+        return SimpleNamespace(status_code=200, text=text)
     return method

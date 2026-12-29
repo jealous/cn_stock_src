@@ -9,7 +9,6 @@ import logging
 import time
 from datetime import datetime, timedelta, timezone
 from io import StringIO
-from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import pandas as pd
@@ -26,25 +25,6 @@ log = logging.getLogger(__name__)
 
 def daily_k_line(index, **kwargs):
     return YahooStock.daily_k_line(index, **kwargs)
-
-
-def _adapt_legacy_method(method):
-    """Adapt legacy 1-arg method(url) hooks returning .text into the transport seam."""
-    if method is None:
-        return None
-
-    def call(url, headers=None, timeout=30):
-        try:
-            resp = method(url, headers=headers, timeout=timeout)
-        except TypeError:
-            resp = method(url)
-        if not hasattr(resp, 'content'):
-            text = resp.text
-            content = text.encode('utf-8') if isinstance(text, str) else text
-            return SimpleNamespace(status_code=resp.status_code, content=content,
-                                   headers=getattr(resp, 'headers', None) or {})
-        return resp
-    return call
 
 
 class YahooStock(object):
@@ -145,8 +125,7 @@ class YahooStock(object):
                 merged.update(extra)
             url = '{}?{}'.format(base_url, urlencode(merged))
             return request_text(url, headers=YahooStock._HEADERS, encoding='utf-8',
-                                timeout=timeout,
-                                method=_adapt_legacy_method(effective_method),
+                                timeout=timeout, method=effective_method,
                                 session=session_obj)
 
         try:
@@ -158,26 +137,25 @@ class YahooStock(object):
                 raise
             cookie_url = 'https://fc.yahoo.com'
             host_root = base_url.split('/v8/')[0]
-            if effective_method is not None:
-                _adapt_legacy_method(effective_method)(cookie_url,
-                                                       headers=YahooStock._HEADERS,
-                                                       timeout=timeout)
-                crumb = request_text(host_root + '/v1/test/getcrumb',
-                                     headers=YahooStock._HEADERS,
-                                     encoding='utf-8', timeout=timeout,
-                                     method=_adapt_legacy_method(effective_method),
-                                     session=None).strip()
-                body = fetch_url({'crumb': crumb})
-            else:
-                # Reuse one session so Set-Cookie from fc.yahoo.com is sent back.
-                cookie_session = session if session is not None else requests.Session()
-                cookie_session.get(cookie_url, headers=YahooStock._HEADERS,
-                                   timeout=timeout)
-                crumb = request_text(host_root + '/v1/test/getcrumb',
-                                     headers=YahooStock._HEADERS, encoding='utf-8',
-                                     timeout=timeout, method=None,
-                                     session=cookie_session).strip()
-                body = fetch_url({'crumb': crumb}, session_obj=cookie_session)
+            cookie_session = session
+            if cookie_session is None and effective_method is None:
+                cookie_session = requests.Session()
+
+            def accept_cookie(response):
+                if 200 <= response.status_code < 300:
+                    return True
+                return bool(getattr(response, 'cookies', None))
+
+            request_text(cookie_url, headers=YahooStock._HEADERS,
+                         encoding='utf-8', timeout=timeout,
+                         method=effective_method, session=cookie_session,
+                         accept_response=accept_cookie)
+            crumb = request_text(host_root + '/v1/test/getcrumb',
+                                 headers=YahooStock._HEADERS,
+                                 encoding='utf-8', timeout=timeout,
+                                 method=effective_method,
+                                 session=cookie_session).strip()
+            body = fetch_url({'crumb': crumb}, session_obj=cookie_session)
 
         if body.lstrip().startswith('{'):
             return YahooStock._parse_v8(body, index, drop_zero_volume)
@@ -208,7 +186,7 @@ class YahooStock(object):
                 return (exc.status_code in (401, 403, 429)
                         or 500 <= exc.status_code < 600)
             return isinstance(exc, (ValueError, requests.exceptions.RequestException,
-                                    KeyError, TypeError))
+                                    KeyError))
 
         try:
             df = YahooStock._fetch_primary(

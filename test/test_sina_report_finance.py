@@ -155,15 +155,15 @@ class SinaReportFinanceTest(TestCase):
 
     def test_fallback_from_eastmoney_failure_and_fallback_false(self):
         method_calls = []
-        def method(url, headers=None, timeout=None):
-            method_calls.append((url, headers, timeout))
+        def method(url):
+            method_calls.append(url)
             if 'eastmoney.com' in url:
-                return SimpleNamespace(status_code=503, headers={}, content=b'eastmoney down')
+                return SimpleNamespace(status_code=503, text='eastmoney down')
             if 'sina.com.cn' in url:
                 kind = ('balance' if 'BalanceSheet' in url else
                         'income' if 'ProfitStatement' in url else 'cashflow')
-                raw = load_html('600000', kind).encode('gb18030')
-                return SimpleNamespace(status_code=200, headers={}, content=raw)
+                return SimpleNamespace(status_code=200,
+                                       text=load_html('600000', kind))
             raise AssertionError('unexpected url ' + url)
 
         with patch('time.sleep'):  # no real sleeping during Eastmoney 503 retries
@@ -172,9 +172,9 @@ class SinaReportFinanceTest(TestCase):
         assert_that(df.attrs.get('source'), equal_to('sina_report'))
         self.assertFalse(df['total assets(10**5)'].isna().all())
         # Eastmoney retried (3 attempts for retries=2) then 3 Sina statement pages.
-        em_calls = [u for u, _, _ in method_calls if 'eastmoney.com' in u]
+        em_calls = [u for u in method_calls if 'eastmoney.com' in u]
         self.assertEqual(len(em_calls), 3)
-        self.assertTrue(any('sina.com.cn' in u for u, _, _ in method_calls))
+        self.assertTrue(any('sina.com.cn' in u for u in method_calls))
 
         # fallback=False raises Eastmoney error without calling Sina.
         method_calls.clear()
@@ -182,7 +182,7 @@ class SinaReportFinanceTest(TestCase):
             with self.assertRaises(CnStockHttpError) as ctx:
                 cn_stock_src.financial_info('sh600000', method=method, fallback=False)
         assert_that(ctx.exception.status_code, equal_to(503))
-        self.assertFalse(any('sina.com.cn' in u for u, _, _ in method_calls))
+        self.assertFalse(any('sina.com.cn' in u for u in method_calls))
 
         # Explicit backend='sina_report' works directly without calling Eastmoney.
         method_calls.clear()

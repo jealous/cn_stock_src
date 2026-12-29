@@ -22,7 +22,7 @@ def latest(*indices, fallback=True, **kwargs):
     return sina.latest(*indices, fallback=fallback, **kwargs)
 
 
-def latest_company_info(*indices):
+def latest_company_info(*indices, method=None, session=None, timeout=30):
     """ Get the basic company information for indices
 
     Check readme for sample output.
@@ -30,7 +30,8 @@ def latest_company_info(*indices):
     :return: data frame containing the basic information
     """
     from cn_stock_src import sina
-    return sina.latest_company_info(*indices)
+    return sina.latest_company_info(*indices, method=method, session=session,
+                                    timeout=timeout)
 
 
 def financial_info(index, backend=None, method=None, session=None, timeout=30,

@@ -150,12 +150,11 @@ class NeteaseStockBackendTest(TestCase):
 
         class Resp(object):
             status_code = 200
-            content = read_file_in_same_dir(
-                __file__, 'daily_detail.json').encode('utf-8')
+            text = read_file_in_same_dir(__file__, 'daily_detail.json')
 
         urls = []
 
-        def method(url, headers=None, timeout=None):
+        def method(url):
             urls.append(url)
             return Resp()
 

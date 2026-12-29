@@ -15,9 +15,10 @@ from cn_stock_src.cn_stock_util import read_file_in_same_dir, YAHOO_K_LINE_COLUM
 DATA_COLS = YAHOO_K_LINE_COLUMNS[1:]
 
 
-def resp(body, status=200):
+def resp(body, status=200, cookies=None):
     raw = body.encode('utf-8') if isinstance(body, str) else body
-    return SimpleNamespace(status_code=status, content=raw, headers={})
+    return SimpleNamespace(status_code=status, content=raw, headers={},
+                           cookies=cookies or {})
 
 
 def valid_sina_body():
@@ -31,14 +32,15 @@ class KlineFallbackTest(TestCase):
         tc_body = json.dumps(tc_bundle['page1_sample'])
 
         urls = []
-        def chain_method(url, headers=None, timeout=None):
+        def chain_method(url):
             urls.append(url)
             if 'yahoo.com' in url and '/chart/' in url:
-                return resp('<html>无法从中国大陆使用 Yahoo</html>', status=403)
+                return SimpleNamespace(status_code=403,
+                                       text='<html>无法从中国大陆使用 Yahoo</html>')
             if 'sina.com.cn' in url:
-                return resp('bad json {{{', status=200)  # Sina parse failure
+                return SimpleNamespace(status_code=200, text='bad json {{{')
             if 'gtimg.cn' in url:
-                return resp(tc_body, status=200)
+                return SimpleNamespace(status_code=200, text=tc_body)
             raise AssertionError('unexpected url ' + url)
 
         with patch('time.sleep') as mock_sleep:
@@ -55,12 +57,13 @@ class KlineFallbackTest(TestCase):
 
         # Sina succeeds after Yahoo geo-block -> source is sina, Tencent untouched.
         urls2 = []
-        def sina_ok_method(url, headers=None, timeout=None):
+        def sina_ok_method(url):
             urls2.append(url)
             if 'yahoo.com' in url:
-                return resp('<html>无法从中国大陆使用 Yahoo</html>', status=403)
+                return SimpleNamespace(status_code=403,
+                                       text='<html>无法从中国大陆使用 Yahoo</html>')
             if 'sina.com.cn' in url:
-                return resp(sina_json, status=200)
+                return SimpleNamespace(status_code=200, text=sina_json)
             raise AssertionError('tencent should not be called')
 
         df2 = YahooStock.daily_k_line('sh600000', method=sina_ok_method)
@@ -77,6 +80,19 @@ class KlineFallbackTest(TestCase):
         gen = cn_stock_src.daily_k_line('sh600000', method=sina_ok_method)
         assert_that(next(gen).attrs.get('source'), equal_to('sina'))
 
+    def test_callback_type_error_does_not_enter_fallback(self):
+        calls = []
+        error = TypeError('callback bug')
+
+        def broken_method(url):
+            calls.append(url)
+            raise error
+
+        with self.assertRaises(TypeError) as ctx:
+            YahooStock.daily_k_line('sh600000', method=broken_method)
+        self.assertIs(ctx.exception, error)
+        self.assertEqual(len(calls), 1)
+
     def test_non_geo_403_cookie_crumb_enabled_and_bounded(self):
         v8_json = read_file_in_same_dir(__file__, 'yahoo/yahoo_v8_kline.json')
         urls = []
@@ -85,7 +101,7 @@ class KlineFallbackTest(TestCase):
             urls.append(url)
             qs = parse_qs(urlparse(url).query)
             if 'fc.yahoo.com' in url:
-                return resp('not found', status=404)
+                return resp('not found', status=404, cookies={'A1': 'xyz'})
             if 'getcrumb' in url:
                 return resp('crumb-xyz', status=200)
             if qs.get('crumb') == ['crumb-xyz']:
@@ -123,6 +139,46 @@ class KlineFallbackTest(TestCase):
                                     fallback=False, use_cookie_crumb=True)
         self.assertEqual(len(urls), 4)  # chart, cookie, crumb, 1 retry chart -> stop
 
+    def test_cookie_fetch_rejects_missing_cookies_and_retries_429_5xx(self):
+        for status, cookies, expected_calls in (
+                (404, None, 1), (429, {'A1': 'xyz'}, 3), (503, None, 3)):
+            with self.subTest(status=status):
+                calls = []
+
+                def method(url, headers=None, timeout=None):
+                    calls.append(url)
+                    if '/chart/' in url:
+                        return resp('unauthorized', status=401)
+                    if 'fc.yahoo.com' in url:
+                        return resp('cookie response', status=status, cookies=cookies)
+                    raise AssertionError('crumb must not be requested')
+
+                with patch('time.sleep'):
+                    with self.assertRaises(CnStockHttpError) as ctx:
+                        YahooStock.daily_k_line(
+                            'sh600000', method=method, fallback=False,
+                            use_cookie_crumb=True)
+                assert_that(ctx.exception.status_code, equal_to(status))
+                cookie_calls = [url for url in calls if 'fc.yahoo.com' in url]
+                self.assertEqual(len(cookie_calls), expected_calls)
+
+        class PreexistingCookieSession(object):
+            cookies = {'PRE': 'old'}
+
+            def get(self, url, headers=None, timeout=None):
+                if '/chart/' in url:
+                    return resp('unauthorized', status=401)
+                if 'fc.yahoo.com' in url:
+                    return resp('no new cookie', status=404)
+                raise AssertionError('crumb must not be requested')
+
+        with patch('time.sleep'):
+            with self.assertRaises(CnStockHttpError) as ctx:
+                YahooStock.daily_k_line(
+                    'sh600000', session=PreexistingCookieSession(),
+                    fallback=False, use_cookie_crumb=True)
+        assert_that(ctx.exception.status_code, equal_to(404))
+
     def test_sina_kline_fixture_and_datalen(self):
         sina_json = read_file_in_same_dir(__file__, 'sina/sina_kline_live.json')
         calls = []
@@ -148,7 +204,8 @@ class KlineFallbackTest(TestCase):
     def test_tencent_fixture_mapping_and_bad_params(self):
         bundle = json.loads(read_file_in_same_dir(__file__, 'tencent/tencent_qfq_kline.json'))
         body = json.dumps(bundle['page1_sample'])
-        df = tencent_kline('sh600000', max_pages=1, method=lambda u, headers=None, timeout=None: resp(body))
+        df = tencent_kline('sh600000', max_pages=1, method=lambda url: SimpleNamespace(
+            status_code=200, text=body))
         assert_that(list(df.columns), equal_to(DATA_COLS))
         assert_that(df.attrs.get('source'), equal_to('tencent'))
         raw_row = bundle['page1_sample']['data']['sh600000']['qfqday'][0]
@@ -230,7 +287,8 @@ class CookieSessionReuseTest(TestCase):
                 self.calls.append(url)
                 if 'fc.yahoo.com' in url:
                     self.cookies.append('A1=xyz')
-                    return SimpleNamespace(status_code=404, headers={}, content=b'nf')
+                    return SimpleNamespace(status_code=404, headers={}, content=b'nf',
+                                           cookies={'A1': 'xyz'})
                 if 'getcrumb' in url:
                     assert self.cookies, 'cookie from fc.yahoo.com must be set first'
                     return SimpleNamespace(status_code=200, headers={}, content=b'c-session')

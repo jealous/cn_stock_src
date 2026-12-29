@@ -13,25 +13,22 @@ class SinaStockInfoTest(TestCase):
     """Offline tests using 2026-12-25 capture from https://hq.sinajs.cn/list=sh600000_i."""
 
     def test_parse_widened_43_field_payload_via_http_layer(self):
+        from types import SimpleNamespace
+        import cn_stock_src
+        from cn_stock_src import sina
+
         text = read_file_in_same_dir(__file__, 'sina_stock_info_43_live.txt')
-        raw = text.encode('gb18030')
         calls = []
 
-        class Resp(object):
-            status_code = 200
-            content = raw
+        def method(url):
+            calls.append(url)
+            return SimpleNamespace(status_code=200, text=text)
 
-        def method(url, headers=None, timeout=None):
-            calls.append((url, headers))
-            return Resp()
-
-        data = SinaStockInfo.latest(['sh600000'], method=method)
+        data = SinaStockInfo.latest(['sh600000'], method=method, timeout=7)
         assert_that(list(data.columns), equal_to(SINA_STOCK_INFO_COLUMNS))
         assert_that(len(data.columns), equal_to(19))
         assert_that(list(data.index), equal_to(['sh600000']))
-        assert_that(calls[0][0],
-                    equal_to('https://hq.sinajs.cn/list=sh600000_i'))
-        assert_that(calls[0][1]['Referer'], equal_to('https://finance.sina.com.cn'))
+        assert_that(calls[0], equal_to('https://hq.sinajs.cn/list=sh600000_i'))
 
         row = data.loc['sh600000']
         assert_that(row['type'], equal_to('A'))
@@ -42,6 +39,11 @@ class SinaStockInfoTest(TestCase):
         for pos, col in enumerate(SINA_STOCK_INFO_COLUMNS):
             if col not in ('type', 'pinyin', 'currency'):
                 self.assertTrue(is_float_dtype(data.iloc[:, pos]), col)
+
+        for facade in (cn_stock_src.latest_company_info, sina.latest_company_info):
+            facade_data = facade('sh600000', method=method, timeout=7)
+            self.assertTrue(facade_data.equals(data))
+        self.assertEqual(len(calls), 3)
 
     def test_legacy_19_field_fixture_still_parses(self):
         body = read_file_in_same_dir(__file__, 'sina_stock_info.txt')

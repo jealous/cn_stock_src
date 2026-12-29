@@ -39,8 +39,9 @@ def latest(*indices, fallback=True, method=None, session=None, timeout=30):
                                timeout=timeout)
 
 
-def latest_company_info(*indices):
-    return SinaStockInfo.latest(indices)
+def latest_company_info(*indices, method=None, session=None, timeout=30):
+    return SinaStockInfo.latest(indices, method=method, session=session,
+                                timeout=timeout)
 
 
 def daily_k_line(index, **kwargs):

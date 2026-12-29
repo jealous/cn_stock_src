@@ -1,5 +1,7 @@
+import inspect
 import json
 import logging
+import math
 import random
 import time
 import requests
@@ -34,24 +36,55 @@ def _extract_error_description(body_text):
 
 
 def _retry_delay(attempt, backoff_factor, max_backoff, response=None):
-    if response is not None and response.headers:
-        retry_after = response.headers.get('Retry-After')
+    headers = getattr(response, 'headers', None)
+    if headers:
+        retry_after = headers.get('Retry-After')
         if retry_after is not None:
             try:
-                return float(retry_after)
-            except ValueError:
+                value = float(retry_after)
+            except (TypeError, ValueError):
                 pass
-    return min(max_backoff,
-               backoff_factor * (2 ** attempt) + random.uniform(0, backoff_factor))
+            else:
+                if math.isfinite(value):
+                    return max(0.0, min(value, max_backoff))
+    delay = backoff_factor * (2 ** attempt) + random.uniform(0, backoff_factor)
+    return max(0.0, min(delay, max_backoff))
+
+
+def _call_method(method, url, headers, timeout):
+    try:
+        signature = inspect.signature(method)
+    except (TypeError, ValueError):
+        return method(url)
+    candidates = (
+        {'headers': headers, 'timeout': timeout},
+        {'headers': headers},
+        {'timeout': timeout},
+        {},
+    )
+    for kwargs in candidates:
+        try:
+            signature.bind(url, **kwargs)
+        except TypeError:
+            continue
+        return method(url, **kwargs)
+    return method(url)
+
+
+def _response_text(response, encoding):
+    content = getattr(response, 'content', None)
+    if isinstance(content, bytes):
+        return content.decode(encoding, errors='replace')
+    return response.text
 
 
 def request_text(url, headers=None, encoding='utf-8', timeout=30, retries=2,
                  backoff_factor=0.5, max_backoff=30.0, method=None,
-                 session=None):
+                 session=None, accept_response=None):
     """Fetch a URL and return decoded text with bounded retries on transient errors."""
     def do_get():
         if method is not None:
-            return method(url, headers=headers, timeout=timeout)
+            return _call_method(method, url, headers, timeout)
         if session is not None:
             return session.get(url, headers=headers, timeout=timeout)
         return requests.get(url, headers=headers, timeout=timeout)
@@ -67,22 +100,25 @@ def request_text(url, headers=None, encoding='utf-8', timeout=30, retries=2,
             time.sleep(_retry_delay(attempt, backoff_factor, max_backoff))
             continue
 
-        body_text = response.content.decode(encoding)
-        if response.status_code == 200:
+        status_code = response.status_code
+        body_text = _response_text(response, encoding)
+        if status_code == 200:
             return body_text
 
-        if response.status_code == 403 and any(
+        if status_code == 403 and any(
                 marker in body_text.lower() for marker in GEO_BLOCK_MARKERS):
-            raise CnStockGeoBlockError(url, response.status_code)
+            raise CnStockGeoBlockError(url, status_code)
 
-        if response.status_code == 429 or 500 <= response.status_code < 600:
+        if status_code == 429 or 500 <= status_code < 600:
             if attempt < retries:
                 time.sleep(_retry_delay(attempt, backoff_factor, max_backoff,
                                         response))
                 continue
+        elif accept_response is not None and accept_response(response):
+            return body_text
 
         raise CnStockHttpError(
-            url, response.status_code,
+            url, status_code,
             description=_extract_error_description(body_text))
 
 

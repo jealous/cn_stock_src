@@ -175,17 +175,17 @@ class EastmoneyFinanceTest(TestCase):
         rows_p2 = [{'REPORT_DATE': '2026-03-31 00:00:00', 'EPSJB': 0.5}]
         seen_pages = []
 
-        def paged_method(url, headers=None, timeout=None):
+        def paged_method(url):
             qs = parse_qs(urlparse(url).query)
             if 'reportName' in qs:
                 p = int(qs['pageNumber'][0])
                 seen_pages.append(p)
                 data = rows_p1 if p == 1 else rows_p2
-                return SimpleNamespace(status_code=200, content=json.dumps(
-                    {'result': {'pages': 2, 'data': data}}).encode('utf-8'))
+                return SimpleNamespace(status_code=200, text=json.dumps(
+                    {'result': {'pages': 2, 'data': data}}))
             if 'Index' in url:
-                return SimpleNamespace(status_code=200,
-                                       content=b'<input id="hidctype" value="3" />')
+                return SimpleNamespace(
+                    status_code=200, text='<input id="hidctype" value="3" />')
             raise AssertionError('unexpected url ' + url)
 
         with patch('cn_stock_src.netease.eastmoney._fetch_statement_rows',
@@ -196,10 +196,10 @@ class EastmoneyFinanceTest(TestCase):
 
         # Legacy backend still works through NeteaseStockInfo with method injection.
         legacy_body = read_file_in_same_dir(
-            __file__, 'netease/zycwzb_600000,season.html').encode('utf-8')
+            __file__, 'netease/zycwzb_600000,season.html')
 
-        def legacy_method(url, headers=None, timeout=None):
-            return SimpleNamespace(status_code=200, content=legacy_body)
+        def legacy_method(url):
+            return SimpleNamespace(status_code=200, text=legacy_body)
 
         legacy_df = NeteaseStockInfo.latest('sh600000', backend='legacy',
                                             method=legacy_method)

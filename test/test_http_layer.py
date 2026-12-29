@@ -39,6 +39,64 @@ class HttpLayerTest(TestCase):
         assert_that(calls[0], equal_to(
             ('https://example.test/list=sh600000', headers, 30)))
 
+    def test_legacy_text_response_and_signature_adaptation(self):
+        calls = []
+
+        def legacy_method(url):
+            calls.append(url)
+            return SimpleNamespace(status_code=200, text='浦发银行')
+
+        result = request_text('https://example.test/legacy', encoding='gb18030',
+                              method=legacy_method)
+        assert_that(result, equal_to('浦发银行'))
+        assert_that(calls, equal_to(['https://example.test/legacy']))
+
+        received = []
+
+        def headers_only(url, headers=None):
+            received.append(headers)
+            return SimpleNamespace(status_code=200, text='ok')
+
+        request_text('https://example.test/headers', headers={'X': '1'},
+                     method=headers_only)
+        assert_that(received, equal_to([{'X': '1'}]))
+
+        timeouts = []
+
+        def timeout_only(url, timeout=None):
+            timeouts.append(timeout)
+            return SimpleNamespace(status_code=200, text='ok')
+
+        request_text('https://example.test/timeout', timeout=7,
+                     method=timeout_only)
+        assert_that(timeouts, equal_to([7]))
+
+        def required_keywords(url, headers, timeout):
+            received.append((headers, timeout))
+            return SimpleNamespace(status_code=200, text='ok')
+
+        request_text('https://example.test/required', headers={'X': '2'},
+                     timeout=9, method=required_keywords)
+        assert_that(received[-1], equal_to(({'X': '2'}, 9)))
+
+        with patch('cn_stock_src.cn_stock_base.inspect.signature',
+                   side_effect=ValueError('not introspectable')):
+            assert_that(request_text('https://example.test/opaque',
+                                     method=legacy_method), equal_to('浦发银行'))
+
+    def test_callback_type_error_is_not_retried(self):
+        calls = []
+        error = TypeError('callback bug')
+
+        def broken_method(url):
+            calls.append(url)
+            raise error
+
+        with self.assertRaises(TypeError) as ctx:
+            request_text('https://example.test/broken', method=broken_method)
+        self.assertIs(ctx.exception, error)
+        self.assertEqual(len(calls), 1)
+
     def test_default_and_session_paths_return_str_and_pass_timeout(self):
         with patch('cn_stock_src.cn_stock_base.requests.get') as mock_get:
             mock_get.return_value = make_response(200, 'ok')
@@ -138,6 +196,47 @@ class HttpLayerTest(TestCase):
                 request_text('https://example.test/s', retries=0, method=always_503)
             assert_that(len(attempts), equal_to(4))
             mock_sleep.assert_not_called()
+
+    def test_retry_delay_caps_and_invalid_error_bytes(self):
+        cases = [('9999', 2.0), ('-3', 0.0), ('nan', 0.5), ('invalid', 0.5)]
+        for retry_after, expected in cases:
+            with self.subTest(retry_after=retry_after):
+                responses = [make_response(
+                    429, b'\xff', headers={'Retry-After': retry_after}),
+                    make_response(200, 'ok')]
+                with patch('time.sleep') as mock_sleep, patch(
+                        'cn_stock_src.cn_stock_base.random.uniform', return_value=0):
+                    result = request_text(
+                        'https://example.test/capped', retries=1, max_backoff=2,
+                        method=lambda url: responses.pop(0))
+                assert_that(result, equal_to('ok'))
+                mock_sleep.assert_called_once_with(expected)
+
+        responses = [make_response(503, b'\xff')] * 4 + [make_response(200, 'ok')]
+        with patch('time.sleep') as mock_sleep, patch(
+                'cn_stock_src.cn_stock_base.random.uniform', return_value=1.0):
+            request_text('https://example.test/exponential', retries=4,
+                         backoff_factor=1, max_backoff=2,
+                         method=lambda url: responses.pop(0))
+        for call in mock_sleep.call_args_list:
+            self.assertGreaterEqual(call.args[0], 0)
+            self.assertLessEqual(call.args[0], 2)
+
+        for status in (429, 503):
+            for encoding in ('utf-8', 'gb18030'):
+                with self.subTest(status=status, encoding=encoding):
+                    calls = []
+
+                    def invalid_body(url):
+                        calls.append(url)
+                        return make_response(status, b'\xff')
+
+                    with patch('time.sleep'):
+                        with self.assertRaises(CnStockHttpError) as ctx:
+                            request_text('https://example.test/invalid', retries=1,
+                                         encoding=encoding, method=invalid_body)
+                    assert_that(ctx.exception.status_code, equal_to(status))
+                    self.assertEqual(len(calls), 2)
 
     def test_connection_and_timeout_errors_retried(self):
         with patch('time.sleep') as mock_sleep:
