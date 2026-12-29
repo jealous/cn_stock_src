@@ -58,3 +58,38 @@ class SinaStockInfoTest(TestCase):
         assert_that(list(data.index), equal_to(['sh600000']))
         self.assertRaises(ValueError, SinaStockInfo._parse,
                           'var hq_str_sh600000_i="A,too_short";')
+
+    def test_company_info_chunking_order_source_and_empty(self):
+        from types import SimpleNamespace
+        from cn_stock_src import latest_company_info
+
+        payload = read_file_in_same_dir(
+            __file__, 'sina_stock_info_43_live.txt').split('"')[1]
+        symbols = ['sh{:06d}'.format(600000 + i) for i in range(250)]
+        batches = []
+
+        def method(url):
+            req = url.split('list=')[1].split(',')
+            batches.append(req)
+            syms = [s[:-2] if s.endswith('_i') else s for s in req]
+            body = ''.join('var hq_str_{}_i="{}";'.format(s, payload) for s in syms)
+            return SimpleNamespace(status_code=200, text=body)
+
+        df = latest_company_info(*symbols, method=method)
+        self.assertEqual([len(b) for b in batches], [100, 100, 50])
+        self.assertEqual(df.index.tolist(), symbols)
+        self.assertEqual(df.attrs.get('source'), 'sina')
+        self.assertEqual(list(df.columns), SINA_STOCK_INFO_COLUMNS)
+
+        batches.clear()
+        one = SinaStockInfo.latest('sh600000', method=method)
+        self.assertEqual(len(batches), 1)
+        self.assertEqual(batches[0], ['sh600000_i'])
+        self.assertEqual(one.index.tolist(), ['sh600000'])
+
+        batches.clear()
+        df_empty = SinaStockInfo.latest([], method=method)
+        self.assertEqual(batches, [])
+        self.assertTrue(df_empty.empty)
+        self.assertEqual(list(df_empty.columns), SINA_STOCK_INFO_COLUMNS)
+        self.assertEqual(df_empty.attrs.get('source'), 'sina')

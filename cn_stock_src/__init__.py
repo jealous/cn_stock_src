@@ -1,6 +1,7 @@
 # coding=utf-8
 from cn_stock_src.cn_stock_util import CnStockHttpError as CnStockHttpError
 from cn_stock_src.cn_stock_util import CnStockGeoBlockError as CnStockGeoBlockError
+from cn_stock_src.cn_stock_util import CnStockParseError as CnStockParseError
 
 __author__ = 'Cedric Zhuang'
 
@@ -8,7 +9,8 @@ __all__ = [
     'latest',
     'latest_company_info',
     'CnStockHttpError',
-    'CnStockGeoBlockError']
+    'CnStockGeoBlockError',
+    'CnStockParseError']
 
 
 def latest(*indices, fallback=True, **kwargs):

@@ -189,3 +189,154 @@ class SinaReportFinanceTest(TestCase):
         df_direct = cn_stock_src.financial_info('sh600000', backend='sina_report', method=method)
         assert_that(df_direct.attrs.get('source'), equal_to('sina_report'))
         self.assertEqual(len(method_calls), 3)
+
+
+class FinancialFallbackNarrowingTest(TestCase):
+    @staticmethod
+    def _method(em_handler, sina_urls):
+        def method(url, headers=None, timeout=None):
+            if 'eastmoney.com' in url:
+                return em_handler(url)
+            if 'sina.com.cn' in url:
+                sina_urls.append(url)
+                kind = ('balance' if 'BalanceSheet' in url else
+                        'income' if 'ProfitStatement' in url else 'cashflow')
+                return SimpleNamespace(status_code=200, text=load_html('600000', kind))
+            raise AssertionError('unexpected url ' + url)
+        return method
+
+    def test_http_400_404_and_parser_bugs_never_fallback(self):
+        for status in (400, 404):
+            with self.subTest(status=status):
+                em_calls = []
+                sina_urls = []
+
+                def em(url):
+                    em_calls.append(url)
+                    return SimpleNamespace(status_code=status, text='client error')
+
+                method = self._method(em, sina_urls)
+                with self.assertRaises(CnStockHttpError) as ctx:
+                    cn_stock_src.financial_info('sh600000', method=method, fallback=True)
+                self.assertEqual(ctx.exception.status_code, status)
+                self.assertEqual(len(em_calls), 1)
+                self.assertEqual(sina_urls, [])
+
+        for mode, expected_exc in (('value', ValueError), ('key', KeyError),
+                                   ('type', TypeError)):
+            with self.subTest(parser_error=mode):
+                sina_urls = []
+
+                def em(url):
+                    if 'reportName' in url:
+                        body = {'result': {'pages': 1, 'data': []}}
+                    elif 'Index' in url:
+                        html = ('<html>missing field</html>' if mode == 'value' else
+                                '<input id="hidctype" value="3" />')
+                        return SimpleNamespace(status_code=200, text=html)
+                    elif 'DateAjaxNew' in url:
+                        data = ([{}] if mode == 'key' else
+                                [None] if mode == 'type' else [])
+                        body = {'data': data}
+                    else:
+                        body = {'data': []}
+                    import json
+                    return SimpleNamespace(status_code=200, text=json.dumps(body))
+
+                method = self._method(em, sina_urls)
+                with self.assertRaises(expected_exc) as ctx:
+                    cn_stock_src.financial_info('sh600000', method=method, fallback=True)
+                self.assertIs(type(ctx.exception), expected_exc)
+                self.assertEqual(sina_urls, [])
+
+        for callback_exc in (TypeError('cb'), KeyError('cb'), ValueError('cb')):
+            def broken(url):
+                raise callback_exc
+            method = self._method(broken, [])
+            with self.assertRaises(type(callback_exc)) as ctx:
+                cn_stock_src.financial_info('sh600000', method=method, fallback=True)
+            self.assertIs(ctx.exception, callback_exc)
+
+    def test_eligible_financial_errors_fallback_and_fallback_false(self):
+        import json
+        import requests
+        from cn_stock_src import CnStockGeoBlockError, CnStockParseError
+
+        cases = {
+            'geo': CnStockGeoBlockError,
+            '403': CnStockHttpError,
+            '429': CnStockHttpError,
+            '503': CnStockHttpError,
+            'conn': requests.exceptions.ConnectionError,
+            'timeout': requests.exceptions.Timeout,
+            'json': json.JSONDecodeError,
+        }
+        for name, expected_exc in cases.items():
+            for fallback in (True, False):
+                with self.subTest(name=name, fallback=fallback):
+                    sina_urls = []
+
+                    def em(url):
+                        if name == 'geo':
+                            raise CnStockGeoBlockError(url, 403)
+                        if name == '403':
+                            return SimpleNamespace(status_code=403, text='forbidden')
+                        if name in ('429', '503'):
+                            return SimpleNamespace(status_code=int(name), text='busy')
+                        if name == 'conn':
+                            raise requests.exceptions.ConnectionError('down')
+                        if name == 'timeout':
+                            raise requests.exceptions.Timeout('slow')
+                        return SimpleNamespace(status_code=200, text='not-json')
+
+                    method = self._method(em, sina_urls)
+                    with patch('time.sleep'):
+                        if fallback:
+                            with self.assertLogs('cn_stock_src.netease', level='WARNING'):
+                                df = cn_stock_src.financial_info('sh600000', method=method)
+                            self.assertEqual(df.attrs.get('source'), 'sina_report')
+                            self.assertEqual(len(sina_urls), 3)
+                        else:
+                            with self.assertRaises(expected_exc):
+                                cn_stock_src.financial_info(
+                                    'sh600000', method=method, fallback=False)
+                            self.assertEqual(sina_urls, [])
+
+        for fallback in (True, False):
+            with self.subTest(name='parse', fallback=fallback):
+                sina_urls = []
+                method = self._method(None, sina_urls)
+                with patch('cn_stock_src.netease.eastmoney.fetch_eastmoney_financial',
+                           side_effect=CnStockParseError('bad structure')):
+                    if fallback:
+                        with self.assertLogs('cn_stock_src.netease', level='WARNING'):
+                            df = cn_stock_src.financial_info('sh600000', method=method)
+                        self.assertEqual(df.attrs.get('source'), 'sina_report')
+                        self.assertEqual(len(sina_urls), 3)
+                    else:
+                        with self.assertRaises(CnStockParseError):
+                            cn_stock_src.financial_info('sh600000', method=method,
+                                                        fallback=False)
+                        self.assertEqual(sina_urls, [])
+
+    def test_empty_eastmoney_respects_fallback_false(self):
+        from cn_stock_src.netease import eastmoney
+
+        empty_df = eastmoney.parse_eastmoney_financial([], [], [], [])
+        self.assertTrue(empty_df.empty)
+        for fallback in (True, False):
+            with self.subTest(fallback=fallback):
+                sina_urls = []
+                method = self._method(None, sina_urls)
+                with patch('cn_stock_src.netease.eastmoney.fetch_eastmoney_financial',
+                           return_value=empty_df):
+                    if fallback:
+                        with self.assertLogs('cn_stock_src.netease', level='WARNING'):
+                            df = cn_stock_src.financial_info('sh600000', method=method)
+                        self.assertEqual(df.attrs.get('source'), 'sina_report')
+                        self.assertEqual(len(sina_urls), 3)
+                    else:
+                        with self.assertRaises(ValueError):
+                            cn_stock_src.financial_info('sh600000', method=method,
+                                                        fallback=False)
+                        self.assertEqual(sina_urls, [])

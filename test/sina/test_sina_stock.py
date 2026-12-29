@@ -111,3 +111,70 @@ class SinaStockLivePayloadTest(TestCase):
 
     def test_malformed_body_raises_value_error(self):
         self.assertRaises(ValueError, SinaStock._parse, 'garbage body')
+
+
+class SinaQuoteChunkingTest(TestCase):
+    @staticmethod
+    def _body(symbols):
+        fields = [str(i) for i in range(32)]
+        fields[0], fields[30], fields[31] = '测试股', '2015-01-30', '15:03:04'
+        row = 'var hq_str_{}="' + ','.join(fields) + '";'
+        return ''.join(row.format(s) for s in symbols)
+
+    def test_250_symbols_three_batches_order_and_source(self):
+        from types import SimpleNamespace
+        from cn_stock_src import latest
+
+        symbols = ['sh{:06d}'.format(600000 + i) for i in range(250)]
+        batches = []
+
+        def method(url):
+            batch = url.split('list=')[1].split(',')
+            batches.append(batch)
+            return SimpleNamespace(status_code=200, text=self._body(batch))
+
+        df = latest(*symbols, method=method, fallback=False)
+        self.assertEqual([len(b) for b in batches], [100, 100, 50])
+        self.assertEqual(df.index.tolist(), symbols)
+        self.assertEqual(len(df), 250)
+        self.assertEqual(df.attrs.get('source'), 'sina')
+        self.assertEqual(list(df.columns), SinaStock._parse(self._body(['sh600000'])).columns.tolist())
+
+    def test_batch_boundaries_bare_string_and_empty(self):
+        from types import SimpleNamespace
+        from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS
+
+        symbols = ['sh{:06d}'.format(600000 + i) for i in range(120)]
+        for n in (1, 50, 100):
+            with self.subTest(n=n):
+                calls = []
+
+                def method(url):
+                    calls.append(url)
+                    batch = url.split('list=')[1].split(',')
+                    return SimpleNamespace(status_code=200, text=self._body(batch))
+
+                df = SinaStock.latest(symbols[:n], method=method)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(len(calls[0].split('list=')[1].split(',')), n)
+                self.assertEqual(df.index.tolist(), symbols[:n])
+
+        bare_calls = []
+
+        def bare_method(url):
+            bare_calls.append(url)
+            return SimpleNamespace(status_code=200, text=self._body(['sh600000']))
+
+        df_bare = SinaStock.latest('sh600000', method=bare_method)
+        self.assertEqual(bare_calls, ['https://hq.sinajs.cn/list=sh600000'])
+        self.assertEqual(df_bare.index.tolist(), ['sh600000'])
+
+        def forbidden(url):
+            raise AssertionError('empty input must not perform HTTP')
+
+        self.assertEqual(SinaStock._get_batch_size(), 100)
+        for empty in ([], (), (x for x in [])):
+            df_empty = SinaStock.latest(empty, method=forbidden)
+            self.assertTrue(df_empty.empty)
+            self.assertEqual(list(df_empty.columns), TRADE_DETAIL_COLUMNS)
+            self.assertEqual(df_empty.attrs.get('source'), 'sina')

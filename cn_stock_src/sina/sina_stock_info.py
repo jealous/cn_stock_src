@@ -81,4 +81,6 @@ class SinaStockInfo(SinaStock):
             row.extend(float(v) for v in fields[12:19])
             rows.append(row)
             labels.append(index)
-        return DataFrame(rows, index=labels, columns=SINA_STOCK_INFO_COLUMNS)
+        df = DataFrame(rows, index=labels, columns=SINA_STOCK_INFO_COLUMNS)
+        df.attrs['source'] = 'sina'
+        return df

@@ -10,7 +10,7 @@ NeteaseStock.latest(['sh600000', 'sh600010'])
 from pandas import DataFrame
 from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS, \
     NETEASE_STOCK_INFO_COLUMNS, to_int_date
-from cn_stock_src.cn_stock_base import CnStockBase
+from cn_stock_src.cn_stock_base import CnStockBase, is_fallback_error
 from cn_stock_src.sina.sina_stock import SinaStock
 import json
 import os
@@ -56,6 +56,10 @@ class NeteaseStock(CnStockBase):
         return cls._BASE
 
     @classmethod
+    def _get_batch_size(cls):
+        return 200
+
+    @classmethod
     def latest(cls, indices, method=None, backend=None, fallback=True, **kwargs):
         if _resolve_backend(backend) == 'sina':
             from cn_stock_src import sina as sina_pkg
@@ -78,7 +82,7 @@ class NeteaseStock(CnStockBase):
         if body.endswith(cls._SUFFIX):
             body = body.replace(cls._SUFFIX, '')
 
-        stock_map = json.loads(body)
+        stock_map = json.loads(body) if body.strip() else {}
 
         stocks = DataFrame(columns=TRADE_DETAIL_COLUMNS)
         for name, stock in stock_map.items():
@@ -147,8 +151,6 @@ class NeteaseStockInfo(CnStockBase):
     @classmethod
     def latest(cls, indices, method=None, backend=None, session=None,
                timeout=30, fallback=True, **kwargs):
-        import requests
-        from cn_stock_src import CnStockHttpError
         resolved = _resolve_financial_backend(backend)
         if isinstance(indices, str):
             indices = [indices]
@@ -160,21 +162,20 @@ class NeteaseStockInfo(CnStockBase):
                                                method=method, session=session)
         if resolved == 'eastmoney':
             from cn_stock_src.netease.eastmoney import fetch_eastmoney_financial
+            from cn_stock_src.netease.sina_report import fetch_sina_report_financial
             try:
                 df = fetch_eastmoney_financial(indices[0], timeout=timeout,
                                                method=method, session=session)
+            except Exception as exc:
+                if not fallback or not is_fallback_error(exc):
+                    raise
+                log.warning('eastmoney financial stage failed (%s), falling back to sina_report', exc)
+            else:
                 if not df.empty:
                     return df
                 if not fallback:
                     raise ValueError('eastmoney returned empty financial data')
                 log.warning('eastmoney financial stage failed (empty data), falling back to sina_report')
-            except Exception as exc:
-                retryable = isinstance(exc, (CnStockHttpError, ValueError,
-                                             requests.exceptions.RequestException))
-                if not fallback or not retryable:
-                    raise
-                log.warning('eastmoney financial stage failed (%s), falling back to sina_report', exc)
-            from cn_stock_src.netease.sina_report import fetch_sina_report_financial
             return fetch_sina_report_financial(indices[0], timeout=timeout,
                                                method=method, session=session)
         return super(NeteaseStockInfo, cls).latest(
@@ -199,6 +200,8 @@ class NeteaseStockInfo(CnStockBase):
 
     @classmethod
     def _parse(cls, body):
+        if not body.strip():
+            return DataFrame(columns=NETEASE_STOCK_INFO_COLUMNS).set_index('date')
         matched = re.search(r'<div class="col_r" style="">(.*?)</div>', body,
                             re.MULTILINE | re.DOTALL | re.UNICODE)
         if matched is None or len(matched.groups()) == 0:

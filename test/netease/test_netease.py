@@ -170,3 +170,34 @@ class NeteaseStockBackendTest(TestCase):
             raise AssertionError('network must not be called')
         self.assertRaises(ValueError, NeteaseStock.latest, ['sh600000'],
                           backend='bogus', method=method)
+
+    def test_legacy_chunk_size_200_batches_and_empty(self):
+        import json
+        from types import SimpleNamespace
+        from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS
+
+        fixture = json.loads(read_file_in_same_dir(__file__, 'daily_detail.json'))
+        template = next(iter(fixture.values()))
+        symbols = ['sh{:06d}'.format(600000 + i) for i in range(450)]
+        batches = []
+
+        def method(url):
+            codes = url.split('/data/feed/')[1].split(',money.api')[0].split(',')
+            batches.append(codes)
+            payload = {}
+            for code in codes:
+                prefix = 'sh' if code.startswith('0') else 'sz'
+                rec = dict(template, symbol=code[1:], type=prefix.upper(), code=code)
+                payload[code] = rec
+            return SimpleNamespace(status_code=200, text=json.dumps(payload))
+
+        self.assertEqual(NeteaseStock._get_batch_size(), 200)
+        df = NeteaseStock.latest(symbols, backend='legacy', method=method)
+        self.assertEqual([len(b) for b in batches], [200, 200, 50])
+        self.assertEqual(df.index.tolist(), symbols)
+
+        batches.clear()
+        df_empty = NeteaseStock.latest([], backend='legacy', method=method)
+        self.assertEqual(batches, [])
+        self.assertTrue(df_empty.empty)
+        self.assertEqual(list(df_empty.columns), TRADE_DETAIL_COLUMNS)

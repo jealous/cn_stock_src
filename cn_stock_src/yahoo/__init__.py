@@ -12,8 +12,9 @@ from io import StringIO
 from urllib.parse import urlencode
 
 import pandas as pd
-from cn_stock_src.cn_stock_base import BROWSER_UA, request_text
-from cn_stock_src.cn_stock_util import YAHOO_K_LINE_COLUMNS, to_int_date
+from cn_stock_src.cn_stock_base import BROWSER_UA, is_fallback_error, request_text
+from cn_stock_src.cn_stock_util import (CnStockParseError,
+                                       YAHOO_K_LINE_COLUMNS, to_int_date)
 
 __author__ = 'Cedric Zhuang'
 
@@ -47,15 +48,26 @@ class YahooStock(object):
     @staticmethod
     def _parse_v8(body, index, drop_zero_volume=False):
         payload = json.loads(body)
-        chart = payload.get('chart') or {}
+        if not isinstance(payload, dict) or not isinstance(
+                payload.get('chart'), dict):
+            raise CnStockParseError(
+                'yahoo chart payload missing chart object for {}'.format(index))
+        chart = payload['chart']
         error = chart.get('error')
-        results = chart.get('result')
-        if error or not results or not isinstance(results, list):
+        if error:
             desc = (error.get('description') or error.get('code')
                     if isinstance(error, dict) else error)
             raise ValueError('yahoo chart error for {}: {}'.format(index, desc))
+        results = chart.get('result')
+        if not isinstance(results, list) or not results:
+            raise CnStockParseError(
+                'yahoo chart missing result list for {} (error: {})'.format(
+                    index, error))
 
-        result = results[0] or {}
+        result = results[0]
+        if not isinstance(result, dict):
+            raise CnStockParseError(
+                'yahoo chart result is not an object for {}'.format(index))
         timestamps = result.get('timestamp')
         if not timestamps:
             raise ValueError('yahoo chart has no timestamps for {} (error: {})'
@@ -65,8 +77,13 @@ class YahooStock(object):
         gmtoffset = meta.get('gmtoffset', 28800)
         tz = timezone(timedelta(seconds=gmtoffset))
 
-        indicators = result.get('indicators') or {}
-        quote = (indicators.get('quote') or [{}])[0] or {}
+        indicators = result.get('indicators')
+        quotes = indicators.get('quote') if isinstance(indicators, dict) else None
+        if (not isinstance(quotes, list) or not quotes
+                or not isinstance(quotes[0], dict)):
+            raise CnStockParseError(
+                'yahoo chart missing indicators.quote for {}'.format(index))
+        quote = quotes[0]
         adjclose_list = ((indicators.get('adjclose') or [{}])[0] or {}).get('adjclose')
         n = len(timestamps)
 
@@ -174,46 +191,39 @@ class YahooStock(object):
         Fallback order with fallback=True: Yahoo -> Sina unadjusted -> Tencent qfq.
         Sina adjClose is close (unadjusted); Tencent adjClose is close (already qfq).
         """
-        import requests
-        from cn_stock_src import CnStockHttpError, CnStockGeoBlockError
         from cn_stock_src.sina.sina_stock import fetch_daily_k_line as sina_kline
         from cn_stock_src.tencent import daily_k_line as tencent_kline
-
-        def is_transient_or_parse_error(exc):
-            if isinstance(exc, CnStockGeoBlockError):
-                return True
-            if isinstance(exc, CnStockHttpError):
-                return (exc.status_code in (401, 403, 429)
-                        or 500 <= exc.status_code < 600)
-            return isinstance(exc, (ValueError, requests.exceptions.RequestException,
-                                    KeyError))
 
         try:
             df = YahooStock._fetch_primary(
                 index, method=method, session=session, timeout=timeout,
                 drop_zero_volume=drop_zero_volume, use_tls_client=use_tls_client,
                 use_cookie_crumb=use_cookie_crumb)
+        except Exception as exc:
+            if not fallback or not is_fallback_error(exc):
+                raise
+            log.warning('yahoo k-line stage failed (%s), falling back to sina', exc)
+        else:
             if not df.empty:
                 return df
             if not fallback:
                 raise ValueError('yahoo returned empty k-line data for {}'.format(index))
             log.warning('yahoo k-line stage failed: empty data, falling back to sina')
-        except Exception as exc:
-            if not fallback or not is_transient_or_parse_error(exc):
-                raise
-            log.warning('yahoo k-line stage failed (%s), falling back to sina', exc)
 
         try:
             df_sina = sina_kline(index, timeout=timeout, method=method,
                                  session=session,
                                  drop_zero_volume=drop_zero_volume)
-            if not df_sina.empty:
-                return df_sina
-            log.warning('sina k-line stage failed: empty data, falling back to tencent')
         except Exception as exc:
-            if not is_transient_or_parse_error(exc):
+            if not fallback or not is_fallback_error(exc):
                 raise
             log.warning('sina k-line stage failed (%s), falling back to tencent', exc)
+        else:
+            if not df_sina.empty:
+                return df_sina
+            if not fallback:
+                raise ValueError('sina returned empty k-line data for {}'.format(index))
+            log.warning('sina k-line stage failed: empty data, falling back to tencent')
 
         return tencent_kline(index, timeout=timeout, method=method,
                              session=session, drop_zero_volume=drop_zero_volume)

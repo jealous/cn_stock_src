@@ -5,7 +5,7 @@ from hamcrest import assert_that, equal_to
 from pandas.api.types import is_numeric_dtype, is_integer_dtype
 
 import cn_stock_src
-from cn_stock_src import CnStockHttpError
+from cn_stock_src import CnStockGeoBlockError, CnStockHttpError
 from cn_stock_src.cn_stock_util import TRADE_DETAIL_COLUMNS, read_file_in_same_dir
 from cn_stock_src.tencent import TencentStock, _parse_tencent_quotes
 
@@ -108,3 +108,126 @@ def _make_method(text):
     def method(url):
         return SimpleNamespace(status_code=200, text=text)
     return method
+
+
+class QuoteFallbackNarrowingTest(TestCase):
+    def test_parser_type_key_value_errors_never_fallback(self):
+        from unittest.mock import patch
+        from cn_stock_src.sina.sina_stock import SinaStock
+
+        t_text = read_file_in_same_dir(__file__, 'tencent_quote_live.txt')
+        for exc in (TypeError('p-type'), KeyError('p-key'), ValueError('p-val')):
+            with self.subTest(exc=type(exc).__name__, mode='patched'):
+                urls = []
+
+                def method(url):
+                    urls.append(url)
+                    body = 'x' if 'sinajs.cn' in url else t_text
+                    return SimpleNamespace(status_code=200, text=body)
+
+                with patch.object(SinaStock, '_parse', side_effect=exc):
+                    with self.assertRaises(type(exc)) as ctx:
+                        cn_stock_src.latest('sh600000', method=method, fallback=True)
+                self.assertIs(ctx.exception, exc)
+                self.assertEqual(len(urls), 1)
+                self.assertIn('sinajs.cn', urls[0])
+
+        urls = []
+
+        def garbage_method(url):
+            urls.append(url)
+            return SimpleNamespace(status_code=200, text='garbage body')
+
+        with self.assertRaises(ValueError):
+            cn_stock_src.latest('sh600000', method=garbage_method, fallback=True)
+        self.assertEqual(len(urls), 1)
+
+        for callback_exc in (KeyError('cb'), TypeError('cb'), ValueError('cb')):
+            calls = []
+
+            def bad_callback(url):
+                calls.append(url)
+                raise callback_exc
+
+            with self.assertRaises(type(callback_exc)) as ctx:
+                cn_stock_src.latest('sh600000', method=bad_callback, fallback=True)
+            self.assertIs(ctx.exception, callback_exc)
+            self.assertEqual(len(calls), 1)
+
+    def test_eligible_quote_errors_fallback_and_fallback_false(self):
+        import json
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        import requests
+        from cn_stock_src import CnStockParseError
+        from cn_stock_src.sina.sina_stock import SinaStock
+
+        t_text = read_file_in_same_dir(__file__, 'tencent_quote_live.txt')
+        cases = {
+            'geo': CnStockGeoBlockError,
+            '403': CnStockHttpError,
+            '429': CnStockHttpError,
+            '503': CnStockHttpError,
+            'conn': requests.exceptions.ConnectionError,
+            'timeout': requests.exceptions.Timeout,
+            'json': json.JSONDecodeError,
+            'parse': CnStockParseError,
+        }
+        for name, expected_exc in cases.items():
+            for fallback in (True, False):
+                with self.subTest(name=name, fallback=fallback):
+                    urls = []
+
+                    def method(url):
+                        urls.append(url)
+                        if 'sinajs.cn' in url:
+                            if name == 'geo':
+                                return SimpleNamespace(status_code=403,
+                                                       text='无法从中国大陆使用 Yahoo')
+                            if name == '403':
+                                return SimpleNamespace(status_code=403, text='no')
+                            if name in ('429', '503'):
+                                return SimpleNamespace(status_code=int(name), text='err')
+                            if name == 'conn':
+                                raise requests.exceptions.ConnectionError('down')
+                            if name == 'timeout':
+                                raise requests.exceptions.Timeout('slow')
+                            return SimpleNamespace(status_code=200, text='ok')
+                        return SimpleNamespace(status_code=200, text=t_text)
+
+                    parse_exc = None
+                    if name == 'json':
+                        parse_exc = json.JSONDecodeError('bad', 'x', 0)
+                    elif name == 'parse':
+                        parse_exc = CnStockParseError('bad schema')
+                    ctx_mgr = (patch.object(SinaStock, '_parse', side_effect=parse_exc)
+                               if parse_exc is not None else nullcontext())
+                    with patch('time.sleep'), ctx_mgr:
+                        if fallback:
+                            with self.assertLogs('cn_stock_src.sina', level='WARNING'):
+                                df = cn_stock_src.latest('sh600000', method=method)
+                            self.assertEqual(df.attrs.get('source'), 'tencent')
+                            self.assertTrue(any('gtimg.cn' in u for u in urls))
+                        else:
+                            with self.assertRaises(expected_exc):
+                                cn_stock_src.latest('sh600000', method=method,
+                                                    fallback=False)
+                            self.assertFalse(any('gtimg.cn' in u for u in urls))
+
+    def test_quote_empty_result_respects_fallback_false(self):
+        t_text = read_file_in_same_dir(__file__, 'tencent_quote_live.txt')
+        urls = []
+
+        def empty_method(url):
+            urls.append(url)
+            text = 'var hq_str_sh600000="";' if 'sinajs.cn' in url else t_text
+            return SimpleNamespace(status_code=200, text=text)
+
+        df = cn_stock_src.latest('sh600000', method=empty_method, fallback=True)
+        self.assertEqual(df.attrs.get('source'), 'tencent')
+        self.assertTrue(any('gtimg.cn' in u for u in urls))
+
+        urls.clear()
+        with self.assertRaises(ValueError):
+            cn_stock_src.latest('sh600000', method=empty_method, fallback=False)
+        self.assertTrue(urls and all('sinajs.cn' in u for u in urls))

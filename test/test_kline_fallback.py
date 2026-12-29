@@ -302,3 +302,254 @@ class CookieSessionReuseTest(TestCase):
                                      use_cookie_crumb=True)
         assert_that(df.attrs.get('source'), equal_to('yahoo'))
         assert_that(len(fs.calls), equal_to(4))
+
+
+class KlineFallbackNarrowingTest(TestCase):
+    def test_shared_predicate_and_parse_error_contract(self):
+        import requests
+        from cn_stock_src import CnStockParseError
+        from cn_stock_src.cn_stock_util import CnStockParseError as UtilParseError
+        from cn_stock_src.cn_stock_util import __all__ as util_all
+        from cn_stock_src.cn_stock_base import is_fallback_error
+
+        self.assertIs(CnStockParseError, UtilParseError)
+        self.assertTrue(issubclass(CnStockParseError, ValueError))
+        self.assertIn('CnStockParseError', util_all)
+
+        true_errors = [
+            CnStockGeoBlockError('u', 403),
+            CnStockHttpError('u', 403), CnStockHttpError('u', 429),
+            CnStockHttpError('u', 500), CnStockHttpError('u', 503),
+            requests.exceptions.RequestException('x'),
+            requests.exceptions.ConnectionError('x'),
+            requests.exceptions.Timeout('x'),
+            json.JSONDecodeError('bad', 'doc', 0),
+            CnStockParseError('bad structure'),
+        ]
+        false_errors = [
+            CnStockHttpError('u', 400), CnStockHttpError('u', 401),
+            CnStockHttpError('u', 404),
+            KeyError('k'), TypeError('t'), ValueError('v'), RuntimeError('r'),
+        ]
+        for exc in true_errors:
+            self.assertTrue(is_fallback_error(exc), repr(exc))
+        for exc in false_errors:
+            self.assertFalse(is_fallback_error(exc), repr(exc))
+
+    def test_yahoo_parser_bugs_plain_value_and_callback_errors_no_fallback(self):
+        from cn_stock_src import CnStockParseError
+
+        error_payloads = [
+            json.dumps({'chart': {'result': None, 'error': {
+                'code': 'Not Found', 'description': 'no such symbol'}}}),
+            json.dumps({'chart': {'error': None, 'result': [{'meta': {}}]}}),
+        ]
+        for body in error_payloads:
+            urls = []
+
+            def method(url):
+                urls.append(url)
+                return resp(body)
+
+            with self.assertRaises(ValueError) as ctx:
+                YahooStock.daily_k_line('sh600000', method=method, fallback=True)
+            self.assertIs(type(ctx.exception), ValueError)
+            self.assertEqual(len(urls), 1)
+            self.assertIn('yahoo.com', urls[0])
+
+        for exc in (TypeError('p'), KeyError('p'), ValueError('p')):
+            urls = []
+
+            def method(url):
+                urls.append(url)
+                return resp('{"chart": {}}')
+
+            with patch.object(YahooStock, '_parse_v8', side_effect=exc):
+                with self.assertRaises(type(exc)) as ctx:
+                    YahooStock.daily_k_line('sh600000', method=method, fallback=True)
+            self.assertIs(ctx.exception, exc)
+            self.assertEqual(len(urls), 1)
+
+        self.assertTrue(issubclass(CnStockParseError, ValueError))
+        for callback_exc in (TypeError('cb'), KeyError('cb'), ValueError('cb')):
+            calls = []
+
+            def bad_cb(url):
+                calls.append(url)
+                raise callback_exc
+
+            with self.assertRaises(type(callback_exc)) as ctx:
+                YahooStock.daily_k_line('sh600000', method=bad_cb, fallback=True)
+            self.assertIs(ctx.exception, callback_exc)
+            self.assertEqual(len(calls), 1)
+
+    def test_yahoo_missing_result_structure_raises_parse_error_and_falls_back(self):
+        from cn_stock_src import CnStockParseError
+
+        sina_json = read_file_in_same_dir(__file__, 'sina/sina_kline_live.json')
+        bodies = [
+            {'chart': {}},
+            {'chart': {'error': None, 'result': None}},
+            {'chart': {'error': None, 'result': []}},
+            {'chart': {'error': None, 'result': 'bad'}},
+        ]
+        for payload in bodies:
+            with self.subTest(payload=payload):
+                raw_body = json.dumps(payload)
+                with self.assertRaises(CnStockParseError) as direct:
+                    YahooStock._parse_v8(raw_body, 'sh600000')
+                self.assertIs(type(direct.exception), CnStockParseError)
+
+                for fallback in (True, False):
+                    urls = []
+
+                    def method(url):
+                        urls.append(url)
+                        if 'yahoo.com' in url:
+                            return resp(raw_body)
+                        return resp(sina_json)
+
+                    if fallback:
+                        df = YahooStock.daily_k_line('sh600000', method=method)
+                        self.assertEqual(df.attrs.get('source'), 'sina')
+                        self.assertTrue(any('sina.com.cn' in u for u in urls))
+                    else:
+                        with self.assertRaises(CnStockParseError) as ctx:
+                            YahooStock.daily_k_line('sh600000', method=method,
+                                                    fallback=False)
+                        self.assertIs(type(ctx.exception), CnStockParseError)
+                        self.assertEqual(len(urls), 1)
+
+    def test_yahoo_eligible_errors_trigger_fallback_or_raise_when_disabled(self):
+        import requests
+        from cn_stock_src import CnStockParseError
+
+        sina_json = read_file_in_same_dir(__file__, 'sina/sina_kline_live.json')
+        missing_quote = json.dumps({
+            'chart': {'error': None, 'result': [{
+                'timestamp': [1767225600],
+                'indicators': {},
+            }]}})
+        cases = {
+            'geo': CnStockGeoBlockError,
+            '403': CnStockHttpError,
+            '429': CnStockHttpError,
+            '503': CnStockHttpError,
+            'conn': requests.exceptions.ConnectionError,
+            'timeout': requests.exceptions.Timeout,
+            'json': json.JSONDecodeError,
+            'parse': CnStockParseError,
+        }
+        for name, expected_exc in cases.items():
+            for fallback in (True, False):
+                with self.subTest(name=name, fallback=fallback):
+                    urls = []
+
+                    def method(url, headers=None, timeout=None):
+                        urls.append(url)
+                        if 'yahoo.com' in url:
+                            if name == 'geo':
+                                return resp('无法从中国大陆使用 Yahoo', status=403)
+                            if name == '403':
+                                return resp('forbidden', status=403)
+                            if name in ('429', '503'):
+                                return resp('busy', status=int(name))
+                            if name == 'conn':
+                                raise requests.exceptions.ConnectionError('down')
+                            if name == 'timeout':
+                                raise requests.exceptions.Timeout('slow')
+                            if name == 'json':
+                                return resp('{"chart": broken', status=200)
+                            return resp(missing_quote, status=200)
+                        if 'sina.com.cn' in url:
+                            return resp(sina_json)
+                        raise AssertionError('tencent should not be reached')
+
+                    with patch('time.sleep'):
+                        if fallback:
+                            with self.assertLogs('cn_stock_src.yahoo', level='WARNING'):
+                                df = YahooStock.daily_k_line('sh600000', method=method)
+                            self.assertEqual(df.attrs.get('source'), 'sina')
+                            self.assertTrue(any('sina.com.cn' in u for u in urls))
+                            self.assertFalse(any('gtimg.cn' in u for u in urls))
+                        else:
+                            with self.assertRaises(expected_exc):
+                                YahooStock.daily_k_line('sh600000', method=method,
+                                                        fallback=False)
+                            self.assertFalse(any('sina.com.cn' in u for u in urls))
+                            self.assertFalse(any('gtimg.cn' in u for u in urls))
+
+    def test_stage2_parser_errors_never_reach_tencent(self):
+        tc_body = json.dumps(json.loads(read_file_in_same_dir(
+            __file__, 'tencent/tencent_qfq_kline.json'))['page1_sample'])
+        for sina_body, expected_exc in (
+                ('{}', ValueError),
+                ('[{"day": "2026-01-01"}]', KeyError)):
+            with self.subTest(expected=expected_exc.__name__):
+                urls = []
+
+                def method(url):
+                    urls.append(url)
+                    if 'yahoo.com' in url:
+                        return resp('down', status=503)
+                    if 'sina.com.cn' in url:
+                        return resp(sina_body)
+                    return resp(tc_body)
+
+                with patch('time.sleep'):
+                    with self.assertRaises(expected_exc) as ctx:
+                        YahooStock.daily_k_line('sh600000', method=method,
+                                                fallback=True)
+                self.assertIs(type(ctx.exception), expected_exc)
+                self.assertFalse(any('gtimg.cn' in u for u in urls))
+
+        # Stage-2 TypeError from callback also propagates without reaching Tencent.
+        urls = []
+
+        def cb_type_error(url):
+            urls.append(url)
+            if 'yahoo.com' in url:
+                return resp('down', status=503)
+            if 'sina.com.cn' in url:
+                raise TypeError('sina callback bug')
+            return resp(tc_body)
+
+        with patch('time.sleep'):
+            with self.assertRaises(TypeError):
+                YahooStock.daily_k_line('sh600000', method=cb_type_error)
+        self.assertFalse(any('gtimg.cn' in u for u in urls))
+
+        # Stage-2 fallback-worthy failure with fallback=True still reaches Tencent.
+        tc_urls = []
+
+        def external_chain(url, headers=None, timeout=None):
+            if 'yahoo.com' in url:
+                return resp('down', status=503)
+            if 'sina.com.cn' in url:
+                return resp('down', status=503)
+            tc_urls.append(url)
+            return resp(tc_body)
+
+        with patch('time.sleep'):
+            df_tc = YahooStock.daily_k_line('sh600000', method=external_chain)
+        self.assertEqual(df_tc.attrs.get('source'), 'tencent')
+        self.assertTrue(tc_urls)
+
+    def test_fallback_false_never_enters_stage2_or_stage3(self):
+        from pandas import DataFrame
+        from cn_stock_src import CnStockParseError
+
+        for primary_effect, expected_exc in (
+                (DataFrame(), ValueError),
+                (CnStockHttpError('https://yahoo', 503), CnStockHttpError),
+                (CnStockParseError('bad chart'), CnStockParseError)):
+            with self.subTest(primary=type(primary_effect).__name__):
+                kw = ('return_value' if isinstance(primary_effect, DataFrame)
+                      else 'side_effect')
+                with patch.object(YahooStock, '_fetch_primary', **{kw: primary_effect}), \
+                        patch('cn_stock_src.sina.sina_stock.fetch_daily_k_line') as sina_m, \
+                        patch('cn_stock_src.tencent.daily_k_line') as tc_m:
+                    with self.assertRaises(expected_exc):
+                        YahooStock.daily_k_line('sh600000', fallback=False)
+                sina_m.assert_not_called()
+                tc_m.assert_not_called()

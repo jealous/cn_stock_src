@@ -5,7 +5,9 @@ import math
 import random
 import time
 import requests
+from pandas import concat
 from cn_stock_src import CnStockHttpError, CnStockGeoBlockError
+from cn_stock_src.cn_stock_util import CnStockParseError
 
 __author__ = 'Cedric Zhuang'
 
@@ -122,6 +124,15 @@ def request_text(url, headers=None, encoding='utf-8', timeout=30, retries=2,
             description=_extract_error_description(body_text))
 
 
+def is_fallback_error(exc):
+    if isinstance(exc, (CnStockGeoBlockError, CnStockParseError,
+                        requests.exceptions.RequestException,
+                        json.JSONDecodeError)):
+        return True
+    return (isinstance(exc, CnStockHttpError) and
+            (exc.status_code in (403, 429) or 500 <= exc.status_code < 600))
+
+
 class CnStockBase(object):
     _HEADERS = {}
     _ENCODING = 'utf-8'
@@ -142,16 +153,39 @@ class CnStockBase(object):
         raise NotImplementedError('join_indices not implemented.')
 
     @classmethod
+    def _get_batch_size(cls):
+        return 100
+
+    @classmethod
     def _process_index(cls, index):
         return index
 
     @classmethod
     def latest(cls, indices, method=None, headers=None, encoding=None,
                timeout=30, session=None):
-        data = cls._retrieve_data(indices, method=method, headers=headers,
-                                  encoding=encoding, timeout=timeout,
-                                  session=session)
-        return cls._parse(data)
+        if isinstance(indices, str) or not hasattr(indices, '__iter__'):
+            symbols = [indices]
+        else:
+            symbols = list(indices)
+        batch_size = cls._get_batch_size()
+        if batch_size is not None and batch_size <= 0:
+            raise ValueError('batch size must be positive or None')
+
+        def fetch(batch):
+            text = cls._retrieve_data(
+                batch, method=method, headers=headers, encoding=encoding,
+                timeout=timeout, session=session)
+            return cls._parse(text)
+
+        if not symbols:
+            return cls._parse('')
+        if batch_size is None or len(symbols) <= batch_size:
+            return fetch(symbols)
+        frames = [fetch(symbols[i:i + batch_size])
+                  for i in range(0, len(symbols), batch_size)]
+        data = concat(frames)
+        data.attrs = dict(frames[0].attrs)
+        return data
 
     @staticmethod
     def _is_valid_number(number):

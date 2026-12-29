@@ -37,6 +37,10 @@ class SinaStock(CnStockBase):
         return cls._BASE
 
     @classmethod
+    def _get_batch_size(cls):
+        return 100
+
+    @classmethod
     def _parse(cls, body):
         stocks = body.split(';')
         rows, labels = [], []
