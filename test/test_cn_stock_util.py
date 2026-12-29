@@ -11,6 +11,17 @@ class ToIntDateTest(TestCase):
         assert_that(to_int_date('2015-01-30 15:03:04'), equal_to(20150130))
         assert_that(to_int_date('2015/04/30'), equal_to(20150430))
 
+    def test_public_all_exports_geoblock_error(self):
+        import cn_stock_src.cn_stock_util as util
+        self.assertIn('CnStockGeoBlockError', util.__all__)
+        namespace = {}
+        exec('from cn_stock_src.cn_stock_util import *', namespace)
+        for name in ('CnStockHttpError', 'CnStockParseError',
+                     'CnStockGeoBlockError'):
+            self.assertIn(name, namespace)
+        self.assertIs(namespace['CnStockGeoBlockError'],
+                      util.CnStockGeoBlockError)
+
     def test_no_thread_pool_helpers_reintroduced(self):
         import inspect
         from pathlib import Path

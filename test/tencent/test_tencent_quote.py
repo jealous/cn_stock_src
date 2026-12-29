@@ -13,6 +13,12 @@ from cn_stock_src.tencent import TencentStock, _parse_tencent_quotes
 class TencentQuoteTest(TestCase):
     """Offline tests on real 2026-12-25 capture from https://qt.gtimg.cn/q=sh600000,sz000001."""
 
+    def test_module_docstring_is_non_empty(self):
+        import importlib
+        module = importlib.import_module('cn_stock_src.tencent')
+        self.assertIsInstance(module.__doc__, str)
+        self.assertTrue(module.__doc__.strip())
+
     def test_30_columns_and_exact_unit_conversions(self):
         text = read_file_in_same_dir(__file__, 'tencent_quote_live.txt')
         df = TencentStock.latest(['sh600000', 'sz000001'], method=_make_method(text))

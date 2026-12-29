@@ -209,3 +209,35 @@ class EastmoneyFinanceTest(TestCase):
             raise AssertionError('network must not be called')
         self.assertRaises(ValueError, NeteaseStockInfo.latest, 'sh600000',
                           backend='unknown', method=no_network)
+
+    def test_datacenter_pagination_bounded_and_stops_on_empty_batch(self):
+        for extra, expected_pages in (({}, 20), ({'max_pages': 3}, 3)):
+            seen = []
+
+            def huge_pages(url):
+                page = int(parse_qs(urlparse(url).query)['pageNumber'][0])
+                seen.append(page)
+                return SimpleNamespace(status_code=200, text=json.dumps({
+                    'result': {'pages': 10 ** 6,
+                               'data': [{'REPORT_DATE': '2026-06-30'}]}}))
+
+            rows = eastmoney._fetch_dc_rows(
+                'RPT_F10_FINANCE_MAINFINADATA', '600000.SH', 30,
+                huge_pages, None, **extra)
+            assert_that(seen, equal_to(list(range(1, expected_pages + 1))))
+            assert_that(len(rows), equal_to(expected_pages))
+
+        seen = []
+
+        def empty_second_page(url):
+            page = int(parse_qs(urlparse(url).query)['pageNumber'][0])
+            seen.append(page)
+            data = [{'REPORT_DATE': '2026-06-30'}] if page == 1 else []
+            return SimpleNamespace(status_code=200, text=json.dumps({
+                'result': {'pages': 5, 'data': data}}))
+
+        rows = eastmoney._fetch_dc_rows(
+            'RPT_F10_FINANCE_MAINFINADATA', '600000.SH', 30,
+            empty_second_page, None)
+        assert_that(seen, equal_to([1, 2]))
+        assert_that(len(rows), equal_to(1))

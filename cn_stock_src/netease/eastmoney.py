@@ -47,7 +47,8 @@ def _to_em_codes(index):
     return '{}.{}'.format(code, market.upper()), market.upper() + code
 
 
-def _fetch_dc_rows(report_name, secucode, timeout, method, session):
+def _fetch_dc_rows(report_name, secucode, timeout, method, session,
+                   max_pages=20):
     base_params = {
         'reportName': report_name,
         'columns': 'ALL',
@@ -66,8 +67,11 @@ def _fetch_dc_rows(report_name, secucode, timeout, method, session):
             dict(base_params, pageNumber=page)))
         payload = json.loads(_get_text(url, timeout, method, session))
         result = payload.get('result') or {}
-        pages = result.get('pages') or 1
-        rows.extend(result.get('data') or [])
+        pages = min(result.get('pages') or 1, max_pages)
+        data = result.get('data') or []
+        if not data:
+            break
+        rows.extend(data)
         page += 1
     return rows
 

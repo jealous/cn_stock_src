@@ -1,5 +1,5 @@
-import json
 """Tencent market data adapters (qfq daily K-line and realtime quotes)."""
+import json
 import logging
 import re
 from datetime import datetime, timedelta
