@@ -95,9 +95,9 @@ class EastmoneyFinanceTest(TestCase):
                 assert_that(row['net assets per share'], equal_to(m['BPS']))
                 assert_that(row['net assets yield weighted (%)'], equal_to(m['ROEJQ']))
                 assert_that(row['net margin(10**5)'],
-                            equal_to(g['PARENT_NETPROFIT'] / 1000.0))
+                            equal_to(g['PARENT_NETPROFIT'] / 10000.0))
                 assert_that(row['shareholders interests(10**5)'],
-                            equal_to(z['TOTAL_PARENT_EQUITY'] / 1000.0))
+                            equal_to(z['TOTAL_PARENT_EQUITY'] / 10000.0))
 
             # Every statement AjaxNew call batches at most 5 dates.
             ajax_urls = [u for u, _, _ in transport.urls
@@ -127,7 +127,7 @@ class EastmoneyFinanceTest(TestCase):
         self.assertFalse(df['floating liabilities(10**5)'].isna().any())
         inc0 = bundle['gincome'][0]
         d0 = to_int_date(inc0['REPORT_DATE'][:10])
-        expected_cost_profit = (inc0['TOTAL_OPERATE_INCOME'] - inc0['OPERATE_COST']) / 1000.0
+        expected_cost_profit = (inc0['TOTAL_OPERATE_INCOME'] - inc0['OPERATE_COST']) / 10000.0
         assert_that(df.loc[d0, 'main business profit(10**5)'],
                     equal_to(expected_cost_profit))
 
@@ -137,7 +137,7 @@ class EastmoneyFinanceTest(TestCase):
         df_fb = eastmoney.parse_eastmoney_financial(
             bundle['mainfinadata'], m_income, bundle['zcfzb_rows'], bundle['xjllb_rows'])
         assert_that(df_fb.loc[d0, 'main business profit(10**5)'], equal_to(
-            (inc0['TOTAL_OPERATE_INCOME'] - inc0['TOTAL_OPERATE_COST']) / 1000.0))
+            (inc0['TOTAL_OPERATE_INCOME'] - inc0['TOTAL_OPERATE_COST']) / 10000.0))
 
         m_income[0]['TOTAL_OPERATE_COST'] = None
         df_nan = eastmoney.parse_eastmoney_financial(
@@ -150,6 +150,24 @@ class EastmoneyFinanceTest(TestCase):
         df2 = eastmoney.parse_eastmoney_financial(
             bundle['mainfinadata'], m_income2, bundle['zcfzb_rows'], bundle['xjllb_rows'])
         self.assertTrue(pd.isna(df2.loc[d0, 'net non-operating income(10**5)']))
+        expected_net_non_op = (
+            inc0['NONBUSINESS_INCOME'] - inc0['NONBUSINESS_EXPENSE']) / 10000.0
+        assert_that(df.loc[d0, 'net non-operating income(10**5)'],
+                    equal_to(expected_net_non_op))
+
+    def test_2014_total_assets_match_legacy_fixture_scale(self):
+        legacy_body = read_file_in_same_dir(
+            __file__, 'netease/zycwzb_600000,season.html')
+        legacy_df = NeteaseStockInfo._parse(legacy_body)
+        legacy_assets = legacy_df.loc[20141231, 'total assets(10**5)']
+
+        df = eastmoney.parse_eastmoney_financial([], [], [{
+            'REPORT_DATE': '2014-12-31 00:00:00',
+            'TOTAL_ASSETS': legacy_assets * 10000.0,
+        }], [])
+
+        self.assertEqual(legacy_assets, 419592400)
+        self.assertEqual(df.loc[20141231, 'total assets(10**5)'], legacy_assets)
 
     def test_pagination_hidctype_space_and_legacy_and_invalid_backend(self):
         # Pagination across result.pages=2

@@ -5,6 +5,8 @@ import os
 
 __author__ = 'Cedric Zhuang'
 
+CNY_PER_WAN = 10000.0
+
 __all__ = ['CnStockHttpError']
 
 

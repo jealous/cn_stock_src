@@ -5,11 +5,14 @@ from unittest import TestCase
 from unittest.mock import patch
 from hamcrest import assert_that, equal_to
 
+import pandas as pd
+
 import cn_stock_src
 from cn_stock_src import CnStockHttpError
 from cn_stock_src.cn_stock_util import NETEASE_STOCK_INFO_COLUMNS
 from cn_stock_src.netease.sina_report import parse_sina_statement_html, \
     parse_sina_financial_pages
+from test.test_eastmoney_finance import RecordedEastmoney, load_bundle
 
 DATA_COLS = [c for c in NETEASE_STOCK_INFO_COLUMNS if c != 'date']
 BASE = Path(__file__).parent / 'sina' / 'finance'
@@ -57,7 +60,7 @@ class SinaReportFinanceTest(TestCase):
         row = df.loc[20260930]
         self.assertAlmostEqual(row['main business income(10**5)'], 13328365.25, places=2)
 
-        # Cross-check with Eastmoney real fixture (yuan / 1000 == 万元).
+        # Cross-check with Eastmoney real fixture (yuan / 10000 == 万元).
         em = __import__('json').loads(
             (Path(__file__).parent / 'netease/eastmoney_sh600519.json').read_text(encoding='utf-8'))
         em_inc0 = [r for r in em['gincome'] if r['REPORT_DATE'].startswith('2026-09-30')][0]
@@ -111,6 +114,44 @@ class SinaReportFinanceTest(TestCase):
         src = Path(cn_stock_src.__file__).parent.joinpath('netease/sina_report.py').read_text(encoding='utf-8')
         for forbidden in ('read_html', 'lxml', 'bs4', 'BeautifulSoup'):
             self.assertNotIn(forbidden, src)
+
+    def test_eastmoney_and_sina_fallback_monetary_units_match(self):
+        code = 'sh600519'
+        eastmoney_df = cn_stock_src.financial_info(
+            code, method=RecordedEastmoney(load_bundle(code)), fallback=False)
+
+        def method(url, headers=None, timeout=None):
+            if 'eastmoney.com' in url:
+                return SimpleNamespace(status_code=503, headers={}, content=b'eastmoney down')
+            if 'sina.com.cn' in url:
+                kind = ('balance' if 'BalanceSheet' in url else
+                        'income' if 'ProfitStatement' in url else 'cashflow')
+                raw = load_html(code[2:], kind).encode('gb18030')
+                return SimpleNamespace(status_code=200, headers={}, content=raw)
+            raise AssertionError('unexpected url ' + url)
+
+        with patch('time.sleep'):
+            with self.assertLogs('cn_stock_src.netease', level='WARNING'):
+                fallback_df = cn_stock_src.financial_info(code, method=method)
+
+        self.assertEqual(eastmoney_df.attrs['source'], 'eastmoney')
+        self.assertEqual(fallback_df.attrs['source'], 'sina_report')
+        self.assertEqual(list(eastmoney_df.columns), list(fallback_df.columns))
+        self.assertEqual(eastmoney_df.index.name, fallback_df.index.name)
+        self.assertTrue(eastmoney_df.dtypes.equals(fallback_df.dtypes))
+        common_dates = eastmoney_df.index.intersection(fallback_df.index)
+        self.assertFalse(common_dates.empty)
+        monetary_columns = [c for c in DATA_COLS if c.endswith('(10**5)')]
+        comparisons = 0
+        for date in common_dates:
+            for column in monetary_columns:
+                eastmoney_value = eastmoney_df.loc[date, column]
+                sina_value = fallback_df.loc[date, column]
+                if pd.isna(eastmoney_value) or pd.isna(sina_value):
+                    continue
+                self.assertAlmostEqual(eastmoney_value, sina_value, delta=0.01)
+                comparisons += 1
+        self.assertGreater(comparisons, len(common_dates))
 
     def test_fallback_from_eastmoney_failure_and_fallback_false(self):
         method_calls = []

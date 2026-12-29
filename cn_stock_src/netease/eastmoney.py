@@ -1,12 +1,13 @@
 """Eastmoney F10 financial data backend (default financial_info source).
 
-Monetary fields are reported in yuan by Eastmoney and converted here by /1000
-to (10**5) ten-thousand yuan columns of NETEASE_STOCK_INFO_COLUMNS.
+Monetary fields are reported in yuan by Eastmoney and converted here by /10000
+to ten-thousand CNY (万元) columns of NETEASE_STOCK_INFO_COLUMNS. The historical
+(10**5) suffix is an upstream naming typo; the values use 10^4 CNY.
 `main business income` uses total operating revenue (TOTAL_OPERATE_INCOME), not
 the retired Netease site's main-business revenue figure.
 `main business profit` is a derived approximation:
-(TOTAL_OPERATE_INCOME - OPERATE_COST) / 1000 when OPERATE_COST is present,
-falling back to (TOTAL_OPERATE_INCOME - TOTAL_OPERATE_COST) / 1000, else NaN.
+(TOTAL_OPERATE_INCOME - OPERATE_COST) / 10000 when OPERATE_COST is present,
+falling back to (TOTAL_OPERATE_INCOME - TOTAL_OPERATE_COST) / 10000, else NaN.
 """
 import json
 import logging
@@ -17,7 +18,8 @@ import numpy as np
 from pandas import DataFrame
 
 from cn_stock_src.cn_stock_base import BROWSER_UA, request_text
-from cn_stock_src.cn_stock_util import NETEASE_STOCK_INFO_COLUMNS, to_int_date
+from cn_stock_src.cn_stock_util import CNY_PER_WAN, NETEASE_STOCK_INFO_COLUMNS, \
+    to_int_date
 
 __author__ = 'Cedric Zhuang'
 
@@ -96,7 +98,7 @@ def _by_report_date(rows):
 
 
 def _wan(value):
-    return np.nan if value is None else float(value) / 1000.0
+    return np.nan if value is None else float(value) / CNY_PER_WAN
 
 
 def _raw(value):
@@ -131,12 +133,12 @@ def parse_eastmoney_financial(main_rows, income_rows, zcfzb_rows, xjllb_rows):
         if cost is None:
             cost = g.get('TOTAL_OPERATE_COST')
         rev = g.get('TOTAL_OPERATE_INCOME')
-        main_biz_profit = ((rev - cost) / 1000.0
+        main_biz_profit = ((rev - cost) / CNY_PER_WAN
                            if rev is not None and cost is not None else np.nan)
 
         non_op_inc = g.get('NONBUSINESS_INCOME')
         non_op_exp = g.get('NONBUSINESS_EXPENSE')
-        net_non_op = ((non_op_inc - non_op_exp) / 1000.0
+        net_non_op = ((non_op_inc - non_op_exp) / CNY_PER_WAN
                       if non_op_inc is not None and non_op_exp is not None
                       else np.nan)
 

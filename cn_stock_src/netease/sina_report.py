@@ -4,6 +4,7 @@ Uses only Python's standard-library HTMLParser on the HTML tables.
 Sina statement pages declare their unit (e.g. 单位：万元); we read the unit
 label from each page and convert monetary cells to 10,000 yuan (万元):
 factor 1.0 when page unit is 万元, and 1/10000 when page unit is 元.
+The historical (10**5) column suffix is an upstream naming typo for 万元 (10^4 CNY).
 Per-share EPS is kept at natural scale (元/股).
 
 Mapping coverage notes:
@@ -23,7 +24,8 @@ import numpy as np
 import pandas as pd
 
 from cn_stock_src.cn_stock_base import BROWSER_UA, request_text
-from cn_stock_src.cn_stock_util import NETEASE_STOCK_INFO_COLUMNS, to_int_date
+from cn_stock_src.cn_stock_util import CNY_PER_WAN, NETEASE_STOCK_INFO_COLUMNS, \
+    to_int_date
 
 __author__ = 'Cedric Zhuang'
 
@@ -104,7 +106,7 @@ def parse_sina_statement_html(html_text):
     if m is None:
         raise ValueError('Sina statement page has no unit label (单位：...)')
     unit = m.group(1)
-    money_factor = 1.0 if unit == '万元' else 0.0001  # 万元 -> 万元; 元 -> /10000
+    money_factor = 1.0 if unit == '万元' else 1.0 / CNY_PER_WAN  # 万元 -> 万元; 元 -> /10000
 
     parser = _TableCollector()
     parser.feed(html_text)

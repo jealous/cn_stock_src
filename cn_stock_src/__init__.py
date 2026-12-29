@@ -37,6 +37,8 @@ def financial_info(index, backend=None, method=None, session=None, timeout=30,
                    fallback=True):
     """get company financial info (Eastmoney F10 by default; 'legacy' for Netease HTML)
 
+    Monetary values are in ten-thousand CNY (万元, 10^4 CNY). The historical
+    (10**5) column suffix is an upstream naming typo.
     :param index: stock index
     :param backend: optional backend name ('eastmoney', 'sina_report' or 'legacy')
     :return: data frame containing financial data by report period

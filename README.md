@@ -170,7 +170,7 @@ backoff + jitter on HTTP 429/5xx and connection/timeout errors (honoring numeric
 | --- | --- | --- | --- |
 | Sina realtime & company info | Realtime primary; company info only backend | `https://hq.sinajs.cn` HTTPS with browser UA + `Referer: https://finance.sina.com.cn` + GB18030; 43-field info payload parsed via 19-field prefix; single joined request (no batch/thread pool) | `'sina'` |
 | Tencent realtime & qfq K-line | Realtime fallback; K-line 2nd fallback | `https://qt.gtimg.cn/q=` (GB18030) and `fqkline/get` (`qfq`); price-before-volume fields, lot ×100 → shares and amount ×10,000 → yuan conversions | `'tencent'` |
-| Eastmoney F10 | Financial primary (`financial_info`) | `datacenter.eastmoney.com` (`MAINFINADATA`, `GINCOME` paginated) plus `emweb.securities.eastmoney.com` balance/cashflow endpoints using `hidctype` token and 5-date batches; yuan → monetary conversion into legacy `(10**5)` columns (see scale caveat below) | `'eastmoney'` |
+| Eastmoney F10 | Financial primary (`financial_info`) | `datacenter.eastmoney.com` (`MAINFINADATA`, `GINCOME` paginated) plus `emweb.securities.eastmoney.com` balance/cashflow endpoints using `hidctype` token and 5-date batches; yuan → 万元 conversion into legacy `(10**5)` columns (see unit notes below) | `'eastmoney'` |
 | Sina daily K-line & three-statement HTML | K-line 1st fallback after Yahoo; financial fallback (`sina_report` / automatic when Eastmoney fails) | `CN_MarketData.getKLineData` (`scale=240`, `datalen=6000`, unadjusted prices, volume in shares); `vFD_BalanceSheet` / `vFD_ProfitStatement` / `vFD_CashFlow` HTML parsed with stdlib `HTMLParser` (GB18030, page unit label aware) | `'sina'` (K-line) / `'sina_report'` (financial) |
 | Yahoo v8 chart | Daily K-line primary | `query2.finance.yahoo.com/v8/finance/chart/` with explicit `period1=0&period2=<now>&interval=1d` (never `range=max`); local timezone from `meta.gmtoffset`; real `adjClose` when reachable (non-mainland network / proxy) | `'yahoo'` |
 | TDX local binary | Offline local files only | `.day` and `.lc5`/`.lc1` records are both 32-byte aligned (`calcsize == 32`); trailing partial bytes ignored with a warning; empty files return empty schema-stable frames; integer date/minute indexes | none (local data) |
@@ -286,23 +286,23 @@ proxy settings do not override it).
   `NETEASE_STOCK_INFO_COLUMNS` contract (20 data columns, `'date'` removed from
   columns and used as an integer `YYYYMMDD` index sorted descending). Missing
   numeric cells are `NaN` in `float` columns; only `'name'` is text.
-- **Eastmoney mapping and scale caveat**: monetary values reported by Eastmoney in
-  yuan are divided by **1000** into columns whose legacy names end in `(10**5)`
-  (per the 0.2.0 migration ticket contract — the column suffix is a historical
-  name, not an exact unit assertion). `main business income(10**5)` maps total
+- **Financial units and legacy column names**: all `financial_info` backends
+  return monetary values in **10,000 CNY (万元, 10^4 CNY)**. The historical
+  `(10**5)` column suffix is an upstream naming typo and is retained unchanged
+  for schema compatibility. Legacy Netease values keep their original scale.
+- **Eastmoney mapping and scale**: monetary values reported by Eastmoney in
+  yuan are divided by **10000**. `main business income(10**5)` maps total
   operating revenue (`TOTAL_OPERATE_INCOME`, fallback `TOTALOPERATEREVE`), not
   Netease's retired narrow main-business revenue. `main business profit(10**5)`
-  is a **derived approximation**: `(TOTAL_OPERATE_INCOME - OPERATE_COST) / 1000`
+  is a **derived approximation**: `(TOTAL_OPERATE_INCOME - OPERATE_COST) / 10000`
   when `OPERATE_COST` is present, falling back to
-  `(TOTAL_OPERATE_INCOME - TOTAL_OPERATE_COST) / 1000`, else `NaN`. EPS, BPS,
+  `(TOTAL_OPERATE_INCOME - TOTAL_OPERATE_COST) / 10000`, else `NaN`. EPS, BPS,
   per-share operating cash flow and weighted ROE are unscaled.
 - **Sina `sina_report` scale and coverage difference**: Sina statement pages
   declare their unit on the page (`单位：万元` in verified captures). The parser
-  converts monetary values to **10,000 yuan (万元)** — factor 1.0 for `万元`,
-  0.0001 for `元` — into the same `(10**5)`-named legacy columns. Therefore its
-  monetary magnitudes are **10× smaller** than the Eastmoney `/1000` convention;
-  do not mix rows from the two backends without rescaling. EPS is natural
-  yuan/share (`元/股`). `main business profit`, BPS, ROE
+  converts monetary values to **10,000 CNY (万元)** — factor 1.0 for `万元`,
+  0.0001 for `元` — so common monetary values use the same scale as Eastmoney
+  and legacy Netease. EPS is natural yuan/share (`元/股`). `main business profit`, BPS, ROE
   (`net assets yield weighted (%)`), per-share operating cash flow and
   non-recurring-deducted net profit are not present in those three HTML statements
   and are intentionally left `NaN` (logged at INFO). `main business income` maps
