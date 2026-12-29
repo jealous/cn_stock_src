@@ -46,7 +46,7 @@ version: that PyPI distribution belongs to the legacy release.
 The public facade keeps the legacy top-level functions and column schemas:
 
 - `latest(*indices, fallback=True, **kwargs)` -> realtime quote `DataFrame` (30 columns).
-- `latest_company_info(*indices)` -> company profile `DataFrame` (19 columns).
+- `latest_company_info(*indices, method=None, session=None, timeout=30)` -> company profile `DataFrame` (19 columns).
 - `financial_info(index, backend=None, method=None, session=None, timeout=30, fallback=True)`
   -> financial `DataFrame` (20 data columns + integer `date` index, descending).
 - `daily_k_line(*indices, **kwargs)` -> **generator** yielding one daily K-line
@@ -160,15 +160,18 @@ Expected output:
 
 ## Data source status and architecture
 
-Status verified **2026-12-25**. Every adapter routes HTTP through a shared helper
+Status verified **2026-12-25** (review remediation re-checked Sina and Eastmoney
+on **2026-12-29**). Every adapter routes HTTP through a shared helper
 (`cn_stock_src.cn_stock_base.request_text`) with explicit byte decoding
-(`.content.decode(...)`), browser User-Agent per adapter, bounded exponential
-backoff + jitter on HTTP 429/5xx and connection/timeout errors (honoring numeric
-`Retry-After`), and no retry on non-429 4xx responses.
+(`.content.decode(encoding, errors='replace')` or already-decoded `.text`),
+browser User-Agent per adapter, bounded exponential backoff + jitter capped at
+`max_backoff` on HTTP 429/5xx and connection/timeout errors (numeric
+`Retry-After` clamped to `[0, max_backoff]`; NaN/invalid values use bounded
+backoff), and no retry on non-429 4xx responses.
 
 | Source | Role (default) | Endpoint / contract notes | `df.attrs['source']` |
 | --- | --- | --- | --- |
-| Sina realtime & company info | Realtime primary; company info only backend | `https://hq.sinajs.cn` HTTPS with browser UA + `Referer: https://finance.sina.com.cn` + GB18030; 43-field info payload parsed via 19-field prefix; single joined request (no batch/thread pool) | `'sina'` |
+| Sina realtime & company info | Realtime primary; company info only backend | `https://hq.sinajs.cn` HTTPS with browser UA + `Referer: https://finance.sina.com.cn` + GB18030; 43-field info payload parsed via 19-field prefix; sequential chunks of up to 100 symbols (no thread/process pool) | `'sina'` |
 | Tencent realtime & qfq K-line | Realtime fallback; K-line 2nd fallback | `https://qt.gtimg.cn/q=` (GB18030) and `fqkline/get` (`qfq`); price-before-volume fields, lot ×100 → shares and amount ×10,000 → yuan conversions | `'tencent'` |
 | Eastmoney F10 | Financial primary (`financial_info`) | `datacenter.eastmoney.com` (`MAINFINADATA`, `GINCOME` paginated) plus `emweb.securities.eastmoney.com` balance/cashflow endpoints using `hidctype` token and 5-date batches; yuan → 万元 conversion into legacy `(10**5)` columns (see unit notes below) | `'eastmoney'` |
 | Sina daily K-line & three-statement HTML | K-line 1st fallback after Yahoo; financial fallback (`sina_report` / automatic when Eastmoney fails) | `CN_MarketData.getKLineData` (`scale=240`, `datalen=6000`, unadjusted prices, volume in shares); `vFD_BalanceSheet` / `vFD_ProfitStatement` / `vFD_CashFlow` HTML parsed with stdlib `HTMLParser` (GB18030, page unit label aware) | `'sina'` (K-line) / `'sina_report'` (financial) |
@@ -193,9 +196,9 @@ backoff + jitter on HTTP 429/5xx and connection/timeout errors (honoring numeric
 - **Financial reports**: `financial_info(index, backend=..., fallback=True)` and
   `NeteaseStockInfo.latest` accept `'eastmoney'` (default via module constant
   `cn_stock_src.netease.FINANCIAL_DEFAULT_BACKEND`), `'sina_report'`, or `'legacy'`.
-  With `'eastmoney'` and `fallback=True` (default), HTTP/timeout/parse/empty-data
-  failures log a `WARNING` and fall back to `sina_report`. With `fallback=False`,
-  failures raise immediately.
+  With `'eastmoney'` and `fallback=True` (default), fallback-eligible failures
+  log a `WARNING` and fall back to `sina_report` (see fallback eligibility
+  below). With `fallback=False`, failures raise immediately.
 - **Daily K-line**: top-level `daily_k_line(*indices, **kwargs)` forwards kwargs to
   `yahoo.daily_k_line(index, fallback=True, drop_zero_volume=False, timeout=30,
   method=None, session=None, use_tls_client=False, use_cookie_crumb=False)`.
@@ -215,8 +218,15 @@ backoff + jitter on HTTP 429/5xx and connection/timeout errors (honoring numeric
 `fallback=True` is the default for realtime quotes, K-line and financial reports
 so domestic applications keep returning data when a primary source is blocked or
 down. Fallback transitions are logged with `logging` at `WARNING` level naming the
-failed stage and the next source. Always inspect `df.attrs['source']` rather than
-assuming which backend served the result:
+failed stage and the next source. Automatic fallback is limited to
+`CnStockGeoBlockError`, `CnStockHttpError` with status 403/429/5xx,
+`requests.exceptions.RequestException` (connection/timeout errors),
+`json.JSONDecodeError`, and `CnStockParseError` (a `ValueError` subclass);
+`KeyError`, `TypeError`, plain `ValueError`, HTTP 400/401/404, and injected
+callback exceptions propagate immediately. Empty results
+fall back when `fallback=True` and raise when `fallback=False` at every stage.
+Always inspect `df.attrs['source']` rather than assuming which backend served the
+result:
 
 | Data | Possible `df.attrs['source']` values |
 | --- | --- |
@@ -233,8 +243,12 @@ injected transport objects for testing or custom proxy pools:
   `.get(url, headers=..., timeout=...)`. Standard `requests.get` is used by
   default, which honors `HTTP_PROXY` / `HTTPS_PROXY` environment variables.
 - `method=`: callable `(url, headers=None, timeout=None)` returning a response
-  object with `.status_code`, `.content` (bytes) and `.headers`. For Yahoo, legacy
-  1-argument `method(url)` callables returning `.text` responses are also adapted.
+  object with `.status_code`, `.content` (bytes) or `.text` (str), and optional
+  `.headers`. The shared transport also accepts legacy one-argument
+  `method(url)` callables and `.text`-only responses across all adapters and
+  fallback stages; `headers`/`timeout` are passed only when the callback signature
+  accepts them, and exceptions raised inside the callback are never retried with
+  a different signature.
 
 Offline `method` injection example (no network):
 
@@ -402,6 +416,24 @@ commands exited 0 with **6 passed, 0 skipped** unless noted):
 - Offline verification: monkeypatching `socket.socket.connect`, `connect_ex` and
   `socket.create_connection` to raise `OSError` still yielded **59 passed, 6
   deselected** — default tests make zero network connections.
+
+### Post-review verification record (2026-12-29)
+
+Verified on Python 3.13.14 / pandas 3.1.2 / Windows x86_64 after the upstream
+review remediation:
+
+- Offline: `.venv` `pytest -q -W error` -> **86 passed, 6 deselected, 81 subtests
+  passed**; `ruff check .` clean; `python -m build` produced sdist and wheel and a
+  fresh-venv wheel install passed import/facade smoke outside the checkout.
+- Live spot-check (`pytest -o addopts="" -m live -v test/test_live_sources.py -k
+  "test_sina_live_quotes_and_company_info or test_eastmoney_live_financial_info"`):
+  **2 passed, 4 deselected** in 11.28s (Sina realtime/company info and Eastmoney
+  financial info, both status 200; no environment-only proxy errors encountered).
+- Live Eastmoney/Sina cross-check (`sh600519`, 2025-12-31 through 2026-09-30):
+  `total assets(10**5)`, `main business income(10**5)` and `net margin(10**5)`
+  matched within 0.004 万元 across all four overlapping periods (for example
+  2026-09-30 total assets: Eastmoney `31,830,489.188` vs Sina `31,830,489.19`
+  万元; `df.attrs['source']` was `'eastmoney'` and `'sina_report'`).
 
 To report issues, visit:
 https://github.com/jealous/cn_stock_src/issues
