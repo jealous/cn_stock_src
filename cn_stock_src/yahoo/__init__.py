@@ -12,6 +12,7 @@ from io import StringIO
 from urllib.parse import urlencode
 
 import pandas as pd
+import requests
 from cn_stock_src.cn_stock_base import BROWSER_UA, is_fallback_error, request_text
 from cn_stock_src.cn_stock_util import (CnStockParseError,
                                        YAHOO_K_LINE_COLUMNS, to_int_date)
@@ -117,24 +118,37 @@ class YahooStock(object):
     def _fetch_primary(index, method=None, session=None, timeout=30,
                        drop_zero_volume=False, use_tls_client=False,
                        use_cookie_crumb=False):
-        import requests
+        if use_tls_client and method is None:
+            try:
+                import curl_cffi.requests as crequests
+            except ImportError:
+                log.warning('curl_cffi not installed; using default transport')
+            else:
+                # Keep Yahoo cookies across the challenge and chart retry.
+                with crequests.Session(impersonate='chrome') as client:
+                    def tls_method(url, headers=None, timeout=30):
+                        try:
+                            return client.get(url, headers=headers, timeout=timeout)
+                        except crequests.exceptions.Timeout as exc:
+                            raise requests.Timeout(str(exc)) from exc
+                        except crequests.exceptions.ConnectionError as exc:
+                            raise requests.ConnectionError(str(exc)) from exc
+
+                    return YahooStock._fetch_chart(
+                        index, tls_method, None, timeout, drop_zero_volume,
+                        use_cookie_crumb)
+
+        return YahooStock._fetch_chart(index, method, session, timeout,
+                                       drop_zero_volume, use_cookie_crumb)
+
+    @staticmethod
+    def _fetch_chart(index, method, session, timeout, drop_zero_volume,
+                     use_cookie_crumb):
         from cn_stock_src import CnStockHttpError, CnStockGeoBlockError
 
         yahoo_index = YahooStock._index_converter(index)
         params = {'period1': 0, 'period2': int(time.time()), 'interval': '1d'}
         base_url = YahooStock._CHART_URL.format(yahoo_index)
-
-        effective_method = method
-        if use_tls_client and method is None:
-            try:
-                import curl_cffi.requests as crequests
-
-                def tls_method(url, headers=None, timeout=30):
-                    return crequests.get(url, headers=headers, timeout=timeout,
-                                         impersonate='chrome')
-                effective_method = tls_method
-            except ImportError:
-                log.warning('curl_cffi not installed; using default transport')
 
         def fetch_url(extra=None, session_obj=session):
             merged = dict(params)
@@ -142,7 +156,7 @@ class YahooStock(object):
                 merged.update(extra)
             url = '{}?{}'.format(base_url, urlencode(merged))
             return request_text(url, headers=YahooStock._HEADERS, encoding='utf-8',
-                                timeout=timeout, method=effective_method,
+                                timeout=timeout, method=method,
                                 session=session_obj)
 
         try:
@@ -155,7 +169,7 @@ class YahooStock(object):
             cookie_url = 'https://fc.yahoo.com'
             host_root = base_url.split('/v8/')[0]
             cookie_session = session
-            if cookie_session is None and effective_method is None:
+            if cookie_session is None and method is None:
                 cookie_session = requests.Session()
 
             def accept_cookie(response):
@@ -165,12 +179,12 @@ class YahooStock(object):
 
             request_text(cookie_url, headers=YahooStock._HEADERS,
                          encoding='utf-8', timeout=timeout,
-                         method=effective_method, session=cookie_session,
+                         method=method, session=cookie_session,
                          accept_response=accept_cookie)
             crumb = request_text(host_root + '/v1/test/getcrumb',
                                  headers=YahooStock._HEADERS,
                                  encoding='utf-8', timeout=timeout,
-                                 method=effective_method,
+                                 method=method,
                                  session=cookie_session).strip()
             body = fetch_url({'crumb': crumb}, session_obj=cookie_session)
 
