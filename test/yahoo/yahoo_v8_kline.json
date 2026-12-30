@@ -1,0 +1,131 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "CNY",
+          "symbol": "600010.SS",
+          "exchangeName": "SHH",
+          "isCMEFuture": false,
+          "fullExchangeName": "Shanghai",
+          "instrumentType": "EQUITY",
+          "firstTradeDate": 984101400,
+          "regularMarketTime": 1798182002,
+          "hasPrePostMarketData": false,
+          "gmtoffset": 28800,
+          "timezone": "CST",
+          "exchangeTimezoneName": "Asia/Shanghai",
+          "regularMarketPrice": 1.87,
+          "regularMarketChangePercent": 1.081,
+          "fulldayPrice": 1.87,
+          "fulldayChange": 0.02,
+          "fulldayChangePercent": 1.081,
+          "fiftyTwoWeekHigh": 3.41,
+          "fiftyTwoWeekLow": 1.8,
+          "regularMarketDayHigh": 1.92,
+          "regularMarketDayLow": 1.84,
+          "regularMarketVolume": 456008576,
+          "longName": "Inner Mongolia Baotou Steel Union Co., Ltd.",
+          "shortName": "INNER MONGOLIA BAOTOU STEEL UNI",
+          "chartPreviousClose": 3.571,
+          "priceHint": 4,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "CST",
+              "start": 1798162200,
+              "end": 1798162200,
+              "gmtoffset": 28800
+            },
+            "regular": {
+              "timezone": "CST",
+              "start": 1798162200,
+              "end": 1798182000,
+              "gmtoffset": 28800
+            },
+            "post": {
+              "timezone": "CST",
+              "start": 1798182000,
+              "end": 1798182000,
+              "gmtoffset": 28800
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1422840600,
+          1422927000,
+          1423013400,
+          1423099800,
+          1423186200
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "close": [
+                3.8071420192718506,
+                3.7928569316864014,
+                3.8071420192718506,
+                3.5571420192718506,
+                3.385714054107666
+              ],
+              "high": [
+                3.907141923904419,
+                3.892857074737549,
+                3.964284896850586,
+                3.8642849922180176,
+                3.5999999046325684
+              ],
+              "open": [
+                3.492856979370117,
+                3.799999952316284,
+                3.8142850399017334,
+                3.835714101791382,
+                3.5285708904266357
+              ],
+              "volume": [
+                1089724463,
+                560127575,
+                679842286,
+                730221881,
+                860969993
+              ],
+              "low": [
+                3.4714279174804688,
+                3.75,
+                3.799999952316284,
+                3.5,
+                3.2785708904266357
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                3.7452023029327393,
+                3.731149673461914,
+                3.7452023029327393,
+                3.499269723892212,
+                3.3306305408477783
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

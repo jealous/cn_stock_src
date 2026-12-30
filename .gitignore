@@ -16,3 +16,13 @@ junit-result.xml
 htmlcov/
 .coverage
 .coverage.*
+# Local data-source probing scratch (never commit)
+data source test/
+
+# Agent and tooling caches
+.workbuddy/
+.pytest_cache/
+__pycache__/
+.venv/
+.ruff_cache/
+.mypy_cache/
